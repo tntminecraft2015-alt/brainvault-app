@@ -1769,8 +1769,9 @@
 
     <!-- CLIPS tab: find streamer moments → the clip worker cuts them → review + post -->
     <div class="mob-tab-pane clips-pane" id="mobTabClips">
-      <div class="home-hd"><div class="home-hd-txt"><div class="home-day">Cled</div><div class="home-date" id="clipsSub">Find it, clip it, post it</div></div><button type="button" class="ed-round" onclick="openClipsSettings()" aria-label="Cled settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
-      <div class="cal-seg clp-seg" id="clipsSeg"><button type="button" data-v="find" onclick="setClipsView('find')">Find</button><button type="button" data-v="review" onclick="setClipsView('review')">Review</button><button type="button" data-v="editing" onclick="setClipsView('editing')">Editing</button><button type="button" data-v="campaigns" onclick="setClipsView('campaigns')">Campaigns</button><button type="button" data-v="stats" onclick="setClipsView('stats')">Stats</button></div>
+      <div class="home-hd"><div class="home-hd-txt"><div class="home-day">Cled</div><div class="home-date" id="clipsSub">Make it, watch it, post it</div></div><button type="button" class="ed-round" onclick="openClipsSettings()" aria-label="Cled settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
+      <div class="cal-seg clp-seg" id="clipsSeg"><button type="button" data-v="make" onclick="setClipsView('make')">Make</button><button type="button" data-v="find" onclick="setClipsView('find')">Find</button><button type="button" data-v="review" onclick="setClipsView('review')">Review</button><button type="button" data-v="editing" onclick="setClipsView('editing')">Editing</button><button type="button" data-v="campaigns" onclick="setClipsView('campaigns')">Campaigns</button><button type="button" data-v="stats" onclick="setClipsView('stats')">Stats</button></div>
+      <div class="clp-view" data-v="make"></div>
       <div class="clp-view" data-v="find"></div>
       <div class="clp-view" data-v="review"></div>
       <div class="clp-view" data-v="editing"></div>
@@ -8215,7 +8216,7 @@ try{ if(typeof APP!=='undefined'&&APP&&APP.farm) renderBuddy(); }catch{}
 </style>
 <script>
 // Clip Studio front end. Server side: clipper.js (/api/clips/*). Heavy lifting: worker/ on Render.
-let clipsView='find', clipsState=null, clipsTrend=null, clipsFilter='all', clipsStats=null, clipsPoll=null;
+let clipsView='make', clipsState=null, clipsTrend=null, clipsFilter='all', clipsStats=null, clipsPoll=null;
 let clipsCur={ id:null, idx:0 };   // which clip the reviewer is on
 const clipsBlobs={}, clipsBlobUrls={};   // clip id → File (and its object URL), fetched ahead so playback and the iOS share sheet are instant
 const CLP_LAYOUTS=[['blur','Full frame','The whole stream, centered on a blurred background'],['split','Facecam + game','Facecam corner on top, gameplay below'],['center','Center crop','Zoomed into the middle']];
@@ -8223,11 +8224,21 @@ const CLP_CORNERS=[['tl','Top left'],['tr','Top right'],['bl','Bottom left'],['b
 const CLP_IC={ prev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>', next:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>', refresh:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>', play:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>' };
 
 async function clipsApi(path,opts={}){
-  const r=await fetch(`${SERVER}${path}`,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})},body:opts.body&&typeof opts.body!=='string'?JSON.stringify(opts.body):opts.body,signal:AbortSignal.timeout(opts.timeout||20000)});
+  let pin=''; try{ pin=localStorage.getItem('storyPin')||''; }catch{}
+  if(opts.pin) pin=opts.pin;
+  const r=await fetch(`${SERVER}${path}`,{...opts,headers:{'Content-Type':'application/json',...(pin?{'x-pin':pin}:{}),...(opts.headers||{})},body:opts.body&&typeof opts.body!=='string'?JSON.stringify(opts.body):opts.body,signal:AbortSignal.timeout(opts.timeout||20000)});
   const d=await r.json().catch(()=>({}));
+  // making and posting need your PIN: ask once, remember it on this phone, then carry on with what you tapped
+  if(r.status===401&&d.needPin){ const p=await clpAskPin(opts.pin||pin?d.error:''); if(!p) throw new Error('PIN needed'); const out=await clipsApi(path,{...opts,pin:p}); try{ localStorage.setItem('storyPin',p); }catch{} return out; }
   if(!r.ok) throw new Error(d.error||d.message||('HTTP '+r.status));
   return d;
 }
+function clpAskPin(err){ return new Promise(done=>{ let sent=false;
+  const ov=farmSheet('clpPinOv',`<div class="clp-card-t" style="font-size:18px">Enter your PIN</div><div class="clp-s" style="margin-top:4px">${err?`<span style="color:#ff9b9b">${esc(err)}</span>`:'It keeps anyone else from posting to your channel. You only do this once on this phone.'}</div>
+    <input id="clpPin" class="as-inp" style="margin-top:12px" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN"><button type="button" class="farm-btn primary" id="clpPinGo" style="margin-top:14px">Continue</button>`);
+  const go=()=>{ const v=ov.querySelector('#clpPin').value.trim(); if(!v) return; sent=true; ov.remove(); done(v); };
+  ov.querySelector('#clpPinGo').onclick=go; ov.querySelector('#clpPin').onkeydown=e=>{ if(e.key==='Enter') go(); }; setTimeout(()=>ov.querySelector('#clpPin')?.focus(),250);
+  new MutationObserver((m,o)=>{ if(!ov.isConnected){ o.disconnect(); if(!sent) done(''); } }).observe(document.body,{childList:true,subtree:true}); }); }
 const clpAgo=d=>{ const m=Math.round((Date.now()-new Date(d))/6e4); return m<60?`${m}m ago`:m<1440?`${Math.round(m/60)}h ago`:`${Math.round(m/1440)}d ago`; };
 const clpDur=s=>{ s=Math.round(s||0); const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60; return h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`; };
 const clpNum=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(n>=1e4?0:1)+'K':String(n||0);
@@ -8245,17 +8256,17 @@ function renderClips(){
   document.querySelectorAll('#mobTabClips .clp-view').forEach(v=>v.classList.toggle('on',v.dataset.v===clipsView));
   clipsSegCounts();
   if(!clipsState) clipsLoadState().then(()=>renderClips());
-  ({find:clipsRenderFind,review:clipsRenderReview,editing:clipsRenderEditing,campaigns:clipsRenderCampaigns,stats:clipsRenderStats})[clipsView]?.();
+  ({make:clipsRenderMake,find:clipsRenderFind,review:clipsRenderReview,editing:clipsRenderEditing,campaigns:clipsRenderCampaigns,stats:clipsRenderStats})[clipsView]?.();
   clipsSchedulePoll();
 }
 function clipsSegCounts(){
   const n=clipsState?clpQueue().length:0, ne=clipsState?clpEditing().length:0, act=(clipsState?.jobs||[]).filter(clpActive).length;
-  const sub=document.getElementById('clipsSub'); if(sub&&clipsState) sub.textContent=act?`${act} job${act>1?'s':''} running`+(n?` · ${n} to review`:''):n?`${n} clip${n>1?'s':''} to review`:'Find it, clip it, post it';
+  const sub=document.getElementById('clipsSub'); if(sub&&clipsState) sub.textContent=act?`${act} job${act>1?'s':''} running`+(n?` · ${n} to review`:''):n?`${n} clip${n>1?'s':''} to review`:'Make it, watch it, post it';
   document.querySelectorAll('#clipsSeg button').forEach(b=>{ b.classList.toggle('active',b.dataset.v===clipsView); if(b.dataset.v==='review') b.innerHTML=`Review${n?`<span class="n">${n}</span>`:''}`; if(b.dataset.v==='editing') b.innerHTML=`Editing${ne?`<span class="n">${ne}</span>`:''}`; });
 }
 function setClipsView(v){ clipsView=v; renderClips(); }
 // re-draw whichever view shows clips, after a clip changed
-function clipsRefresh(){ clipsSegCounts(); if(clipsView==='review') clipsRenderReview(); else if(clipsView==='editing') clipsRenderEditing(); else if(clipsView==='stats') clipsRenderStats(); }
+function clipsRefresh(){ clipsSegCounts(); if(clipsView==='review') clipsRenderReview(); else if(clipsView==='editing') clipsRenderEditing(); else if(clipsView==='make') clipsRenderMake(); else if(clipsView==='stats') clipsRenderStats(); }
 async function clipsLoadState(){
   try{ clipsState=await clipsApi('/api/clips/state'); }catch(e){ clipsState=clipsState||{streamers:[],campaigns:[],jobs:[],err:e.message}; }
   clipsSegCounts(); clipsCookieDot(clipsState.ytCookies||{});
@@ -8271,6 +8282,29 @@ function clipsSchedulePoll(){
   clipsPoll=setTimeout(async()=>{ await clipsLoadState(); clipsRefresh(); clipsSchedulePoll(); },8000);
 }
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden && document.getElementById('mobTabClips')?.classList.contains('active')) clipsLoadState().then(renderClips); });
+
+// ── MAKE: type an idea, get an "In this town..." video. It shows up in Review with a notification ──
+const CLP_IDEAS=['something at school','the neighbors are hiding something','a rule about sleeping','make it funny, not scary','a rule about food'];
+let clipsMakeInfo=null, clipsMaking=false;
+function clipsRenderMake(){
+  const el=clpView('make'); if(!el) return; const jobs=(clipsState?.jobs||[]).filter(j=>j.type==='story'), run=jobs.filter(clpActive), bad=jobs.filter(j=>j.status==='failed');
+  if(!clipsMakeInfo) clipsApi('/api/clips/stories/status').then(d=>{ clipsMakeInfo=d; clipsMakeNote(); }).catch(()=>{});
+  if(!el.querySelector('#clpIdea')) el.innerHTML=`<div id="clpMakeNote"></div><div class="clp-card"><div class="clp-card-t" style="font-size:17px">What should the next story be about?</div><div class="clp-s" style="margin:3px 0 10px">Leave it empty for a surprise. Each one starts with "In this town…".</div>
+      <textarea id="clpIdea" class="as-inp" maxlength="500" style="min-height:84px;font-size:16px" placeholder="e.g. a rule about the last slice of pizza" aria-label="Story idea"></textarea>
+      <div class="clp-chips scroll" style="margin:10px 0 12px">${CLP_IDEAS.map(t=>`<button type="button" class="clp-chip" onclick="document.getElementById('clpIdea').value=this.textContent">${t}</button>`).join('')}</div>
+      <button type="button" class="farm-btn primary" id="clpMakeGo" style="width:100%;min-height:52px;font-size:16px" onclick="clipsMake(this)">Make a video</button>
+      <div class="clp-s" style="text-align:center;margin-top:8px">You can close the app. You'll get a notification when it's ready to watch.</div></div><div id="clpMakeJobs"></div>`;
+  clipsMakeNote(); const n=clpQueue().length;
+  el.querySelector('#clpMakeJobs').innerHTML=(n?`<button type="button" class="clp-card clp-auto" style="margin-bottom:12px" onclick="setClipsView('review')"><span class="dot on"></span><span class="t"><span class="clp-card-t">${n} video${n>1?'s':''} ready to watch</span></span><span class="chev">›</span></button>`:'')
+    +run.map(j=>`<div class="clp-card" style="margin-bottom:12px"><div class="clp-card-t">${esc(j.source?.title||'New story')}</div><div class="clp-bar" style="margin:10px 0 6px"><i style="width:${j.progress||5}%"></i></div><div class="clp-s">${esc(j.msg||'')}</div></div>`).join('')
+    +bad.map(j=>`<div class="clp-card" style="margin-bottom:12px"><div class="clp-card-t">${esc(j.source?.title||'Story')}</div><div class="clp-s" style="color:#ff9b9b;margin:4px 0 10px">${esc(j.error||'It failed')}</div><div class="clp-row"><button type="button" class="farm-btn sm primary" onclick="clipsJobAct('${j.id}','retry')">Try again</button><button type="button" class="farm-btn sm ghost" onclick="clipsJobAct('${j.id}','delete')">Remove</button></div></div>`).join('');
+}
+function clipsMakeNote(){ const i=clipsMakeInfo, box=document.getElementById('clpMakeNote'); if(!i||!box) return; const miss=[]; if(!i.pin) miss.push('<b>PIN</b>: set STORY_PIN on Render'); if(!i.renderer) miss.push('<b>Cloud renderer</b>: set RENDER_URL and RENDER_SECRET on Render'); if(!i.storage) miss.push('<b>Video storage</b>: the clip worker isn\'t connected'); if(!i.youtube) miss.push('<b>YouTube</b>: connect it in settings (the gear) so Post works'); box.innerHTML=miss.length?`<div class="clp-note" style="margin-bottom:12px">Setup left:<br>${miss.join('<br>')}</div>`:''; }
+async function clipsMake(btn){
+  if(clipsMaking) return; clipsMaking=true; btn.disabled=true; btn.textContent='Starting…'; const box=document.getElementById('clpIdea');
+  try{ const d=await clipsApi('/api/clips/stories',{method:'POST',body:{prompt:box.value.trim()},timeout:60000}); clipsState.jobs=[d.job,...(clipsState?.jobs||[])]; box.value=''; box.blur(); clipsRefresh(); clipsSchedulePoll(); showToast('On it. You\'ll get a notification.'); }
+  catch(e){ showToast(e.message); } finally{ clipsMaking=false; btn.disabled=false; btn.textContent='Make a video'; }
+}
 
 // ── FIND: autopilot line, paste-a-link, my streamers, trending ──
 function clipsSetupNote(){
@@ -8493,7 +8527,7 @@ function clpErr(j){
 }
 let clipsFailsOpen=false;
 function clipsJobsHTML(){
-  const jobs=clipsState?.jobs||[], running=jobs.filter(clpActive), failed=jobs.filter(j=>j.status==='failed');
+  const jobs=(clipsState?.jobs||[]).filter(j=>j.type!=='story'), running=jobs.filter(clpActive), failed=jobs.filter(j=>j.status==='failed');
   const runHTML=running.map(j=>`<div class="clp-jline"><div style="flex:1;min-width:0"><div class="t">${j.type==='render'?'Re-cut: ':''}${esc(j.source?.title||'')}</div>
       <div class="clp-bar" data-job-prog="${j.id}"><i style="width:${j.progress||2}%"></i></div><div class="s" style="margin-top:3px">${esc(j.msg||j.status)}</div></div></div>`).join('');
   if(!failed.length) return runHTML?`<div class="clp-jobs">${runHTML}</div>`:'';
@@ -8502,7 +8536,7 @@ function clipsJobsHTML(){
   return `<div class="clp-jobs">${runHTML}<button type="button" class="clp-fails" aria-expanded="${clipsFailsOpen}" onclick="clipsFailsOpen=!clipsFailsOpen;clipsRenderReview(true)">${failed.length} job${failed.length>1?'s':''} failed<span class="clp-s" style="color:inherit;opacity:.8">${clipsFailsOpen?'':' · tap to see why'}</span><span class="chev">›</span></button>${clipsFailsOpen?failHTML+(failed.length>1?`<button type="button" class="farm-btn sm ghost" style="align-self:flex-end" onclick="clipsClearFailed()">Remove all failed</button>`:''):''}</div>`;
 }
 async function clipsClearFailed(){
-  const ids=(clipsState?.jobs||[]).filter(j=>j.status==='failed').map(j=>j.id);
+  const ids=(clipsState?.jobs||[]).filter(j=>j.status==='failed'&&j.type!=='story').map(j=>j.id);
   for(const id of ids){ try{ await clipsApi(`/api/clips/jobs/${id}`,{method:'DELETE'}); }catch{} }
   clipsState.jobs=clipsState.jobs.filter(j=>!ids.includes(j.id)); clipsFailsOpen=false; clipsRefresh();
 }
@@ -8523,7 +8557,7 @@ function clipsRenderReview(force){
   const jobsHTML=clipsJobsHTML();
   if(!q.length){
     const done=clpAll().filter(({c})=>c.status==='approved'||c.status==='posted'||clpPosting(c)).length;
-    el.innerHTML=clipsCookieBanner()+jobsHTML+(jobsHTML?'':`<div class="clp-empty">${done?`All caught up. Posted clips are in <b>Stats</b>.`:'No clips yet. Pick a video in <b>Find</b> and the clips land here.'}</div>`);
+    el.innerHTML=clipsCookieBanner()+jobsHTML+(jobsHTML?'':`<div class="clp-empty">${done?`All caught up. Posted clips are in <b>Stats</b>.`:'Nothing to watch yet. Make a story in <b>Make</b> and it lands here.'}</div>`);
     return;
   }
   const {j,c}=q[i], id=`${j.id}|${c.id}`, camp=j.campaignId&&(clipsState.campaigns||[]).find(x=>x.id===j.campaignId);
@@ -8537,7 +8571,7 @@ function clipsRenderReview(force){
       <video src="${esc(src)}" poster="${esc(c.thumb||'')}" preload="auto" playsinline aria-label="Clip preview"></video>
       <div class="clp-play"><i>${CLP_IC.play}</i></div><span class="clp-load">Loading…</span></div>
     <div class="clp-meta">
-      <div class="clp-s one">${clpDur(c.end-c.start)} · <b style="color:var(--fg)">${c.score}/10</b> · ${esc(j.source?.channel||'')}${camp?` · <b style="color:#ffd59a">${esc(camp.name)}</b>`:''}${c.why?` · <span title="${esc(c.why)}">${esc(c.why)}</span>`:''}</div>
+      <div class="clp-s one">${clpDur(c.end-c.start)} ${j.type==='story'?'':`· <b style="color:var(--fg)">${c.score}/10</b> `}· ${esc(j.source?.channel||'')}${camp?` · <b style="color:#ffd59a">${esc(camp.name)}</b>`:''}${c.why?` · <span title="${esc(c.why)}">${esc(c.why)}</span>`:''}</div>
       ${c.evidence?`<div class="clp-ev" title="${esc(c.evidence)}">🔥 ${esc(c.evidence)}</div>`:''}
       <div class="t">${esc(c.title||'Untitled')}</div>
       ${c.caption?`<div class="cap">${esc(c.caption)}</div>`:''}
@@ -8545,7 +8579,7 @@ function clipsRenderReview(force){
       ${c.recutting?'<div class="clp-note" style="padding:8px 12px">Re-cutting this one. The new version shows up here when it\'s done.</div>':''}
     </div>
     <div class="clp-big"><button type="button" class="farm-btn reject" onclick="clipsReject('${esc(id)}')">Reject</button><button type="button" class="farm-btn primary" onclick="clipsApprove('${esc(id)}',this)">${canPost?'Post':'Approve'}</button></div>
-    <div class="clp-links"><button type="button" class="clp-link" data-share="${esc(c.id)}" onclick="clipsShare('${esc(id)}',this)">${clipsBlobs[c.id]?'Share now':'Share to TikTok'}</button><button type="button" class="clp-link" onclick="clipsToEditing('${esc(id)}')">Edit</button><button type="button" class="clp-link" onclick="clipsRecut('${esc(id)}')">Re-cut</button>${i<q.length-1?`<button type="button" class="clp-link" onclick="clipsGo(1)">Skip</button>`:''}</div>
+    <div class="clp-links"><button type="button" class="clp-link" data-share="${esc(c.id)}" onclick="clipsShare('${esc(id)}',this)">${clipsBlobs[c.id]?'Share now':'Share to TikTok'}</button>${j.type==='story'?'':`<button type="button" class="clp-link" onclick="clipsToEditing('${esc(id)}')">Edit</button><button type="button" class="clp-link" onclick="clipsRecut('${esc(id)}')">Re-cut</button>`}${i<q.length-1?`<button type="button" class="clp-link" onclick="clipsGo(1)">Skip</button>`:''}</div>
   </div>`;
   const vid=el.querySelector('.clp-player video'), pl=vid.parentNode;
   clpFitPlayer();
@@ -8658,7 +8692,7 @@ const clipsReject=id=>clipsSetStatus(id,'rejected');
 async function clipsJobAct(jid,act){
   try{
     if(act==='delete'){ await clipsApi(`/api/clips/jobs/${jid}`,{method:'DELETE'}); clipsState.jobs=clipsState.jobs.filter(j=>j.id!==jid); }
-    else { const d=await clipsApi(`/api/clips/jobs/${jid}/retry`,{method:'POST'}); showToast(d.delivered?'Sent again':'Queued. Waiting for the worker.'); await clipsLoadState(); }
+    else { const story=(clipsState.jobs.find(j=>j.id===jid)||{}).type==='story', d=await clipsApi(story?`/api/clips/stories/${jid}/retry`:`/api/clips/jobs/${jid}/retry`,{method:'POST'}); showToast(story||d.delivered?'Sent again':'Queued. Waiting for the worker.'); await clipsLoadState(); }
   }catch(e){ showToast(e.message); }
   clipsRefresh(); clipsSchedulePoll();
 }

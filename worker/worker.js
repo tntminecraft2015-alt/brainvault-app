@@ -631,6 +631,16 @@ const app = express();
 app.use(express.json({ limit: '2mb' }));
 app.get('/health', (req, res) => res.json({ ok: true, busy, queued: queue.length, freeMB: Math.round(freeBytes() / MB) }));
 app.use('/files', (req, res, next) => { res.set('Access-Control-Allow-Origin', '*'); next(); }, express.static(dirs.out, { maxAge: '7d', index: false }));
+// finished story videos from the cloud renderer, passed on by Mission Control: saved next to the clips
+app.put('/store/:name', (req, res) => {
+  if (!secretOk(req.get('x-worker-secret'))) return res.status(401).json({ error: 'bad secret' });
+  if (!/^[a-f0-9]{24}\.(mp4|jpg)$/.test(req.params.name)) return res.status(400).json({ error: 'bad name' });
+  try { ensureSpace(150 * MB, 'the finished video'); } catch (e) { return res.status(507).json({ error: e.message }); }
+  const to = path.join(dirs.out, req.params.name), tmp = to + '.part', f = fs.createWriteStream(tmp); let n = 0, over = false;
+  const bad = (code, msg) => { f.destroy(); fs.rmSync(tmp, { force: true }); if (!res.headersSent) res.status(code).json({ error: msg }); };
+  req.on('data', d => { n += d.length; if (n > 140 * MB && !over) { over = true; bad(413, 'file too big'); req.destroy(); } }); req.on('error', e => bad(400, e.message)); f.on('error', e => bad(500, e.message));
+  f.on('finish', () => { if (over) return; fs.renameSync(tmp, to); res.json({ ok: true, bytes: n }); }); req.pipe(f);
+});
 app.post('/check-cookies', async (req, res) => {
   if (!secretOk(req.get('x-worker-secret'))) return res.status(401).json({ error: 'bad secret' });
   const text = String(req.body?.cookies || '');

@@ -1,0 +1,94 @@
+// ── "IN THIS TOWN..." STORY MAKER ───────────────────────────────────────────
+// You type an idea (or nothing) in Cled → Make. This writes the story (skits/story-auto.js, a few cents),
+// hands it to the cloud renderer (skits/modal_app.py), and the finished video lands in Review with a push.
+// Nothing is posted from here: posting is the Post button in Review, same as clips.
+// Jobs live in data.clips.jobs with type 'story', so Review, Stats and posting treat them like any other video.
+//
+// Env: STORY_PIN (asked once per phone; this site has no login), RENDER_URL + RENDER_SECRET (the cloud renderer).
+
+const crypto = require('crypto');
+const { makeStory } = require('./skits/story-auto');
+const PIN = process.env.STORY_PIN || '', RENDER_URL = (process.env.RENDER_URL || '').replace(/\/+$/, ''), RENDER_SECRET = process.env.RENDER_SECRET || '';
+const WORKER_URL = (process.env.WORKER_URL || '').replace(/\/+$/, ''), WORKER_SECRET = process.env.WORKER_SECRET || '';
+const BASE = (process.env.PUBLIC_BASE_URL || 'https://brainvault-app.onrender.com').replace(/\/+$/, '');
+const PRICE = { 'claude-haiku-5-5': [0.1e-6, 0.5e-6] };   // $ per token, in / out
+const str = (v, n) => String(v ?? '').trim().slice(0, n), now = () => new Date().toISOString();
+const same = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return y.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+// The PIN check, also used on the YouTube/TikTok post route. Ten wrong tries lock it for 15 minutes.
+let wrong = [];
+function needPin(req, res, next) {
+  if (!PIN) return res.status(503).json({ error: 'Set STORY_PIN on Render first. It keeps strangers from posting to your channel.' });
+  wrong = wrong.filter(t => Date.now() - t < 15 * 60e3); if (wrong.length >= 10) return res.status(429).json({ error: 'Too many wrong PINs. Try again in 15 minutes.' });
+  const given = req.get('x-pin'); if (same(given, PIN)) return next(); if (given) wrong.push(Date.now()); res.status(401).json({ error: given ? 'Wrong PIN' : 'Enter your PIN', needPin: true });
+}
+
+function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled }) {
+  const clips = d => { d.clips = d.clips || {}; d.clips.jobs = d.clips.jobs || []; return d.clips; };
+  const mutate = fn => { const d = getAppData(), out = fn(clips(d), d); saveAppData(d); return out; };
+  const find = (c, id) => c.jobs.find(j => j.id === id && j.type === 'story');
+  const set = (id, patch) => mutate(c => { const j = find(c, id); if (j) Object.assign(j, patch, { updatedAt: now() }); return j; });
+  const live = new Map(), stories = new Map();   // progress ticks, and written stories (kept in memory only, so a failed render can be retried for free)
+  const rendererOnly = (req, res, next) => same(req.get('x-render-secret'), RENDER_SECRET) ? next() : res.status(401).json({ error: 'bad secret' });
+  const push = (title, body, tag) => { if (pushEnabled) for (const s of getAppData().pushSubscriptions || []) webpush.sendNotification(s, JSON.stringify({ title, body, tag, url: '/?open=clips' }), { TTL: 86400 }).catch(() => {}); };
+  const fail = (id, error) => { live.delete(id); const j = set(id, { status: 'failed', error: str(error, 300), msg: 'Failed' }); if (j) push('🎬 Your video hit a problem', str(error, 120), `story-${id}`); };
+
+  async function ask({ model, effort, system, prompt }) {
+    const key = getApiKey(); if (!key) throw new Error('No Anthropic API key set');
+    const r = await makeClient(key).messages.stream({ model, max_tokens: 40000, system, output_config: { effort }, messages: [{ role: 'user', content: prompt }] }).finalMessage();
+    const [i, o] = PRICE[model] || [2e-6, 1e-5], usd = (r.usage?.input_tokens || 0) * i + (r.usage?.output_tokens || 0) * o; mutate(c => { c.spendUsd = +((c.spendUsd || 0) + usd).toFixed(5); });
+    if (r.stop_reason === 'refusal') throw new Error('The writer declined this idea. Try a different one.');
+    return { text: (r.content || []).filter(b => b.type === 'text').map(b => b.text).join(''), usd };
+  }
+
+  async function write(id, prompt) {
+    let usd = 0;
+    try {
+      const past = clips(getAppData()).jobs.filter(j => j.type === 'story' && j.id !== id && j.storyTitle).map(j => j.storyTitle);
+      const s = await makeStory(async a => { const r = await ask(a); usd += r.usd; return r.text; }, { topic: prompt, past: ['In This Town, Everybody Knocks Twice', 'In This Town, Nobody Wears Shoes Inside', ...past], log: m => console.log(`story ${id}: ${m}`) });
+      stories.set(id, s); set(id, { storyTitle: s.title, source: { title: s.title, channel: 'In this town' }, costUsd: +usd.toFixed(4) }); await render(id);
+    } catch (e) { console.error(`story ${id} writing failed:`, e.message); fail(id, e.message); }
+  }
+  async function render(id) {
+    const story = stories.get(id); if (!story) throw new Error('The story text is gone (the server restarted). Make it again.');
+    if (!RENDER_URL || !RENDER_SECRET) throw new Error('The cloud renderer isn\'t connected yet (RENDER_URL and RENDER_SECRET on Render).');
+    set(id, { status: 'rendering', progress: 20, msg: 'Story written. Starting the animation…', renderAt: now() });
+    const r = await fetch(RENDER_URL, { method: 'POST', signal: AbortSignal.timeout(60000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: RENDER_SECRET, id, story, callback: `${BASE}/api/clips/stories/${id}` }) });
+    if (!r.ok) throw new Error(`The cloud renderer answered ${r.status}`);
+  }
+
+  // ── from your phone ──
+  app.get('/api/clips/stories/status', (req, res) => { const c = clips(getAppData()); res.json({ pin: !!PIN, renderer: !!(RENDER_URL && RENDER_SECRET), storage: !!(WORKER_URL && WORKER_SECRET), youtube: !!c.youtube?.tok && !c.youtube?.error }); });
+  app.post('/api/clips/stories', needPin, (req, res) => {
+    const prompt = str(req.body?.prompt, 500), c0 = clips(getAppData()); if (getAppData().__unsafeToSave) return res.status(503).json({ error: 'Mission Control can\'t reach your saved data right now, so it can\'t start a video. Check the GitHub token on Render.' });
+    if (c0.jobs.filter(j => j.type === 'story' && !['done', 'failed'].includes(j.status)).length >= 3) return res.status(409).json({ error: 'Three videos are already being made. Wait for one to finish.' });
+    const job = { id: `job-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, type: 'story', status: 'writing', createdAt: now(), updatedAt: now(), prompt, source: { title: prompt || 'Surprise story', channel: 'In this town' }, progress: 5, msg: 'Writing the story…', clips: [], costUsd: 0 };
+    mutate(c => { c.jobs.unshift(job); }); res.json({ ok: true, job }); write(job.id, prompt);
+  });
+  app.post('/api/clips/stories/:id/retry', needPin, async (req, res) => {
+    const j = find(clips(getAppData()), req.params.id); if (!j || j.status !== 'failed') return res.status(404).json({ error: 'Nothing to retry' });
+    res.json({ ok: true }); if (stories.has(j.id)) { set(j.id, { error: null }); render(j.id).catch(e => fail(j.id, e.message)); } else { set(j.id, { status: 'writing', error: null, progress: 5, msg: 'Writing the story…' }); write(j.id, j.prompt); }
+  });
+
+  // ── from the cloud renderer ──
+  app.post('/api/clips/stories/:id/progress', rendererOnly, (req, res) => { const j = find(clips(getAppData()), req.params.id); if (j && j.status === 'rendering') live.set(j.id, { progress: Math.min(99, Math.max(20, +req.body?.progress || 20)), msg: str(req.body?.msg, 120) || j.msg }); res.json({ ok: !!j }); });
+  // the finished files are passed straight through to the clip worker's disk, where /clipfiles serves them from
+  app.put('/api/clips/stories/:id/file/:name', rendererOnly, async (req, res) => {
+    if (!/^[a-f0-9]{24}\.(mp4|jpg)$/.test(req.params.name) || !find(clips(getAppData()), req.params.id)) return res.status(404).json({ error: 'unknown file' });
+    try { const r = await fetch(`${WORKER_URL}/store/${req.params.name}`, { method: 'PUT', headers: { 'x-worker-secret': WORKER_SECRET, 'Content-Type': 'application/octet-stream' }, body: req, duplex: 'half', signal: AbortSignal.timeout(180000) }); res.status(r.status).json(await r.json().catch(() => ({}))); }
+    catch (e) { res.status(502).json({ error: `storage: ${e.message}` }); }
+  });
+  app.post('/api/clips/stories/:id/done', rendererOnly, (req, res) => {
+    const b = req.body || {}, id = req.params.id, s = stories.get(id) || b.story || {}; if (!/^[a-f0-9]{24}\.mp4$/.test(b.video || '') || !/^[a-f0-9]{24}\.jpg$/.test(b.thumb || '')) return res.status(400).json({ error: 'bad file names' });
+    let fresh = false; const j = mutate(c => { const x = find(c, id); if (!x || x.status === 'done') return x; fresh = true; const len = Math.round(+b.duration || 60);
+      x.clips = [{ id: `clip-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, url: `${BASE}/clipfiles/${b.video}`, thumb: `${BASE}/clipfiles/${b.thumb}`, start: 0, end: len, title: str(s.title || x.storyTitle, 100), hook: '', caption: str(s.caption, 300), hashtags: (s.hashtags || ['inthistown']).slice(0, 6), score: 0, why: '', evidence: '', kind: 'story', flags: [], rule: str(s.lines?.[0]?.say, 200), status: 'review', views: 0, postLinks: {} }];
+      Object.assign(x, { status: 'done', progress: 100, msg: 'Ready to watch', duration: len, finishedAt: now(), updatedAt: now(), error: null }); return x; });
+    if (!j) return res.status(404).json({ error: 'unknown job' }); live.delete(id); stories.delete(id); if (fresh) push('🎬 Your video is ready', `"${j.storyTitle}". Tap to watch it, then post.`, `story-${id}`); res.json({ ok: true });
+  });
+  app.post('/api/clips/stories/:id/fail', rendererOnly, (req, res) => { const j = find(clips(getAppData()), req.params.id); if (j && j.status !== 'done') fail(j.id, req.body?.error || 'The animation failed'); res.json({ ok: true }); });
+
+  // a restart loses the work in progress: say so instead of showing a bar that never moves
+  setInterval(() => { const t = Date.now(); for (const j of clips(getAppData()).jobs) if (j.type === 'story') { const age = t - new Date(j.renderAt && j.status === 'rendering' ? j.renderAt : j.updatedAt); if ((j.status === 'writing' && age > 12 * 60e3) || (j.status === 'rendering' && age > 50 * 60e3)) fail(j.id, 'This one got stuck and was stopped. Tap Try again.'); } }, 60e3).unref();
+  return { live: id => live.get(id) };
+}
+module.exports = { mountStories, needPin };

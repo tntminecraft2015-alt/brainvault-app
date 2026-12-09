@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const { hotSpots, transcriptFor, listenWindows } = require('./clip-signals');
 const { Readable } = require('stream');
+const { needPin } = require('./stories');
 
 const HAIKU = 'claude-haiku-4-5-20251001';
 const HAIKU_IN = 1 / 1e6, HAIKU_OUT = 5 / 1e6;           // $ per token
@@ -127,7 +128,7 @@ async function getTrending(streamers, topics = []) {
 
 module.exports = mountClipper;
 module.exports._test = { twitchHotClips, bestWindow, twitchVodId };   // for the unit tests only
-function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled }) {
+function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled, storyLive = () => null }) {
   // data.clips = { streamers:[{login,layout,corner}], campaigns:[…], jobs:[…], spendUsd, scores:{id:{score,why,date}} }
   const clipsOf = d => { d.clips = d.clips || {}; const c = d.clips; c.streamers = c.streamers || []; c.campaigns = c.campaigns || []; c.jobs = c.jobs || []; c.scores = c.scores || {}; c.spendUsd = c.spendUsd || 0; return c; };
   const mutate = fn => { const d = getAppData(), c = clipsOf(d); const out = fn(c, d); saveAppData(d); return out; };
@@ -186,8 +187,8 @@ function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, web
     const c = clipsOf(getAppData());
     // newest 40, plus any older job still holding clips you haven't dealt with; live progress overlaid
     const jobs = c.jobs.filter((j, i) => i < 40 || j.clips?.some(x => OPEN_STATUSES.includes(x.status)))
-      .map(j => live.has(j.id) && !['done', 'failed'].includes(j.status) ? { ...j, ...live.get(j.id) } : j);
-    const y = c.youtube || {}, a = c.autopilot || {};
+      .map(j => live.has(j.id) && !['done', 'failed'].includes(j.status) ? { ...j, ...live.get(j.id) } : j.type === 'story' && storyLive(j.id) ? { ...j, ...storyLive(j.id) } : j);
+    const y = c.youtube || {}, a = apOf(c);
     res.json({ streamers: c.streamers, campaigns: c.campaigns, jobs, spendUsd: c.spendUsd, worker: !!(WORKER_URL && WORKER_SECRET), twitch: !!(TW_ID && TW_SECRET),
       youtube: { configured: !!(YT_ID && YT_SECRET), connected: !!y.tok && !y.error, channel: y.channel || null, error: y.error || null, today: (y.uploads || {})[new Date().toISOString().slice(0, 10)] || 0 },
       tiktok: { configured: !!(TT_KEY && TT_SECRET), connected: !!c.tiktok?.tok && !c.tiktok?.error, user: c.tiktok?.user || null, error: c.tiktok?.error || null, mode: ttMode(c) },
@@ -293,7 +294,9 @@ function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, web
   // The worker is the always-on part (Render's free web service sleeps), so it calls /worker/autopilot
   // every couple of hours. YouTube channels are listed by the worker (it has yt-dlp) and sent along.
   // data.clips.autopilot = { on, perDay, youtube:[{url,name}], seen:{sourceKey:date}, lastRun }
-  const apOf = c => { c.autopilot = c.autopilot || {}; const a = c.autopilot; a.perDay = a.perDay || 10; a.youtube = a.youtube || []; a.topics = a.topics || []; a.seen = a.seen || {}; return a; };
+  const apOf = c => { c.autopilot = c.autopilot || {}; const a = c.autopilot; a.perDay = a.perDay || 10; a.youtube = a.youtube || []; a.topics = a.topics || []; a.seen = a.seen || {};
+    if (!a.storiesFirst) { a.storiesFirst = true; a.on = false; }   // Dec 2026: the channel moved to our own stories. Streamer clipping stays off until it's switched on again in settings
+    return a; };
   // "GTA 6" → Twitch's matching category, so topic search can list that game's VODs. Not every topic is a game:
   // then it's a YouTube search only (and a hint for the picker).
   async function resolveTopic(q) {
@@ -347,9 +350,9 @@ function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, web
   function apNeed(c) {
     const a = apOf(c), now = Date.now();
     if (!a.on) return { need: false, why: 'off' };
-    if (c.jobs.some(j => !['done', 'failed'].includes(j.status))) return { need: false, why: 'a job is already running' };
-    const made = c.jobs.filter(j => j.type !== 'render' && now - new Date(j.finishedAt || j.createdAt) < day).reduce((n, j) => n + (j.clips?.length || 0), 0);
-    const waiting = c.jobs.reduce((n, j) => n + (j.type === 'render' ? 0 : (j.clips || []).filter(x => x.status === 'review' || x.status === 'editing').length), 0);
+    if (c.jobs.some(j => j.type !== 'story' && !['done', 'failed'].includes(j.status))) return { need: false, why: 'a job is already running' };
+    const made = c.jobs.filter(j => !['render', 'story'].includes(j.type) && now - new Date(j.finishedAt || j.createdAt) < day).reduce((n, j) => n + (j.clips?.length || 0), 0);
+    const waiting = c.jobs.reduce((n, j) => n + (['render', 'story'].includes(j.type) ? 0 : (j.clips || []).filter(x => x.status === 'review' || x.status === 'editing').length), 0);
     if (made >= a.perDay) return { need: false, why: `made ${made} today` };
     if (waiting >= a.perDay * 2) return { need: false, why: `${waiting} still waiting for review` };
     return { need: true };
@@ -412,7 +415,7 @@ function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, web
 
   app.post('/api/clips/jobs/:id/retry', async (req, res) => {
     // not for jobs the worker already has ('sent' and later): it would still be running the old attempt
-    const ok = mutate(c => { const j = findJob(c, req.params.id); if (!j || !['failed', 'queued'].includes(j.status)) return false; Object.assign(j, { status: 'queued', error: null, needs: null, msg: 'Queued', progress: 0, attempt: (j.attempt || 1) + 1, updatedAt: new Date().toISOString() });
+    const ok = mutate(c => { const j = findJob(c, req.params.id); if (!j || j.type === 'story' || !['failed', 'queued'].includes(j.status)) return false; Object.assign(j, { status: 'queued', error: null, needs: null, msg: 'Queued', progress: 0, attempt: (j.attempt || 1) + 1, updatedAt: new Date().toISOString() });
       if (j.recutOf) { const old = findJob(c, j.parentId)?.clips.find(x => x.id === j.recutOf); if (old) old.recutting = j.id; }
       return true; });
     if (!ok) return res.status(404).json({ error: 'No retryable job' });
@@ -486,7 +489,7 @@ function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, web
   app.post('/api/clips/worker/hello', workerOnly, async (req, res) => {
     const have = new Set(Array.isArray(req.body?.have) ? req.body.have : []);
     // anything unfinished the worker doesn't have (e.g. its disk was wiped mid-job) gets sent again
-    const ids = clipsOf(getAppData()).jobs.filter(j => !['done', 'failed'].includes(j.status) && !have.has(j.id)).map(j => j.id);
+    const ids = clipsOf(getAppData()).jobs.filter(j => j.type !== 'story' && !['done', 'failed'].includes(j.status) && !have.has(j.id)).map(j => j.id);
     mutate(c => { for (const id of ids) { const j = findJob(c, id); if (j) j.status = 'queued'; } });
     const c1 = clipsOf(getAppData());
     res.json({ ok: true, resending: ids.length, ytCookies: ytCookiesText(c1), keep: keepFiles(c1) });
@@ -814,8 +817,9 @@ Timestamps in the transcript are seconds.${tx.full ? '' : ' The transcript is lo
     const tok = await ytAccess(), buf = await clipBytes(cl.url);
     const tags = (cl.hashtags || []).filter(Boolean);
     const credit = job.source?.login ? `\n\nCredit: twitch.tv/${job.source.login}` : job.source?.channel ? `\n\nCredit: ${job.source.channel}` : '';
+    const story = job.type === 'story';   // our own animation: no streamer to credit, and it belongs in Film & Animation
     const meta = {
-      snippet: { title: (cl.title || cl.hook || 'Clip').slice(0, 100), description: `${cl.caption || ''}\n\n${tags.map(h => '#' + h).join(' ')} #Shorts${credit}`.trim().slice(0, 4900), tags: tags.slice(0, 15), categoryId: '20' },
+      snippet: { title: (story && cl.title.length < 72 ? `${cl.title}... #inthistown #shorts` : cl.title || cl.hook || 'Clip').slice(0, 100), description: story ? `${cl.rule || cl.title}\n\n${cl.caption || ''}\n\nAn original Roblox-style animated story. New stories from this town coming soon.\n\n${[...new Set(['inthistown', ...tags, 'robloxstory', 'animation', 'shorts'])].map(h => '#' + h).join(' ')}`.slice(0, 4900) : `${cl.caption || ''}\n\n${tags.map(h => '#' + h).join(' ')} #Shorts${credit}`.trim().slice(0, 4900), tags: tags.slice(0, 15), categoryId: story ? '1' : '20' },
       status: { privacyStatus: 'public', selfDeclaredMadeForKids: false },
     };
     const init = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
@@ -969,7 +973,7 @@ Timestamps in the transcript are seconds.${tx.full ? '' : ' The transcript is lo
 
   // Approve + post: one call sends the clip to every connected platform.
   // body: { youtube: bool, tiktok: { privacy, comment, duet, stitch, brandedContent, yourBrand } | null }
-  app.post('/api/clips/jobs/:id/clips/:cid/post', async (req, res) => {
+  app.post('/api/clips/jobs/:id/clips/:cid/post', (req, res, next) => process.env.STORY_PIN ? needPin(req, res, next) : next(), async (req, res) => {
     const b = req.body || {};
     const c0 = clipsOf(getAppData()), job = findJob(c0, req.params.id), cl = job?.clips.find(x => x.id === req.params.cid);
     if (!cl) return res.status(404).json({ error: 'Clip not found' });
