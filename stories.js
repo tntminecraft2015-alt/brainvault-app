@@ -1,4 +1,4 @@
-// ── "IN THIS TOWN..." STORY MAKER ───────────────────────────────────────────
+// ── "IN THIS WORLD..." STORY MAKER ───────────────────────────────────────────
 // You type an idea (or nothing) in Cled → Make. This writes the story (skits/story-auto.js, a few cents),
 // hands it to the cloud renderer (skits/modal_app.py), and the finished video lands in Review with a push.
 // Nothing is posted from here: posting is the Post button in Review, same as clips.
@@ -7,7 +7,7 @@
 // Env: STORY_PIN (asked once per phone; this site has no login), RENDER_URL + RENDER_SECRET (the cloud renderer).
 
 const crypto = require('crypto');
-const { makeStory } = require('./skits/story-auto'), { mountLearn } = require('./story-learn');
+const { makeStory, TONES } = require('./skits/story-auto'), { mountLearn } = require('./story-learn');
 const PIN = process.env.STORY_PIN || '', RENDER_URL = (process.env.RENDER_URL || '').replace(/\/+$/, ''), RENDER_SECRET = process.env.RENDER_SECRET || '';
 const WORKER_URL = (process.env.WORKER_URL || '').replace(/\/+$/, ''), WORKER_SECRET = process.env.WORKER_SECRET || '';
 const BASE = (process.env.PUBLIC_BASE_URL || 'https://brainvault-app.onrender.com').replace(/\/+$/, '');
@@ -44,13 +44,19 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
 
   const learn = mountLearn({ getAppData, saveAppData, ytAccess: () => ytAccess(), ask });
 
+  // Drama, funny and creepy take turns. Once each kind has 3 videos people were really shown, the best kind gets every other video.
+  function nextTone(c, id) {
+    const kinds = Object.keys(TONES).length && !Array.isArray(TONES) ? Object.keys(TONES) : TONES, used = c.jobs.filter(j => j.type === 'story' && j.id !== id && j.tone && j.status !== 'failed').sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map(j => j.tone);
+    const best = learn.bestTone(kinds); if (best && used[0] !== best) return best;
+    const last = t => { const i = used.indexOf(t); return i < 0 ? Infinity : i; }; return kinds.filter(t => t !== best || kinds.length === 1).sort((a, b) => last(b) - last(a))[0];
+  }
   async function write(id, prompt) {
     let usd = 0;
     try {
       const past = clips(getAppData()).jobs.filter(j => j.type === 'story' && j.id !== id && j.storyTitle).map(j => j.storyTitle);
-      const learned = await learn.forWriter();
-      const s = await makeStory(async a => { const r = await ask(a); usd += r.usd; return r.text; }, { topic: prompt, learned, past: [...new Set(['In This Town, Everybody Knocks Twice', 'In This Town, Nobody Wears Shoes Inside', 'In This Town, Everybody Counts The Stairs', ...learned.past, ...past])], log: m => console.log(`story ${id}: ${m}`) });
-      stories.set(id, s); set(id, { storyTitle: s.title, script: s.lines.map(l => (l.by === 'narrator' ? '' : `${l.by}: `) + l.say).join('\n'), source: { title: s.title, channel: 'In this town' }, costUsd: +usd.toFixed(4) }); await render(id);
+      const learned = await learn.forWriter(), tone = nextTone(clips(getAppData()), id);
+      const s = await makeStory(async a => { const r = await ask(a); usd += r.usd; return r.text; }, { topic: prompt, learned, tone, past: [...new Set(['In This Town, Everybody Knocks Twice', 'In This Town, Nobody Wears Shoes Inside', 'In This Town, Everybody Counts The Stairs', ...learned.past, ...past])], log: m => console.log(`story ${id}: ${m}`) });
+      stories.set(id, s); set(id, { storyTitle: s.title, tone, script: s.lines.map(l => (l.by === 'narrator' ? '' : `${l.by}: `) + l.say).join('\n'), source: { title: s.title, channel: 'BrainClips' }, costUsd: +usd.toFixed(4) }); await render(id);
     } catch (e) { console.error(`story ${id} writing failed:`, e.message); fail(id, e.message); }
   }
   async function render(id) {
@@ -69,7 +75,7 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
     const job = start(prompt); res.json({ ok: true, job });
   });
   function start(prompt, extra = {}) {
-    const job = { id: `job-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, type: 'story', status: 'writing', createdAt: now(), updatedAt: now(), prompt, source: { title: prompt || 'Surprise story', channel: 'In this town' }, progress: 5, msg: 'Writing the story…', clips: [], costUsd: 0, ...extra };
+    const job = { id: `job-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, type: 'story', status: 'writing', createdAt: now(), updatedAt: now(), prompt, source: { title: prompt || 'Surprise story', channel: 'BrainClips' }, progress: 5, msg: 'Writing the story…', clips: [], costUsd: 0, ...extra };
     mutate(c => { c.jobs.unshift(job); }); write(job.id, prompt); return job;
   }
 
@@ -103,7 +109,7 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   app.post('/api/clips/stories/:id/done', rendererOnly, (req, res) => {
     const b = req.body || {}, id = req.params.id, s = stories.get(id) || b.story || {}; if (!/^[a-f0-9]{24}\.mp4$/.test(b.video || '') || !/^[a-f0-9]{24}\.jpg$/.test(b.thumb || '')) return res.status(400).json({ error: 'bad file names' });
     let fresh = false; const j = mutate(c => { const x = find(c, id); if (!x || x.status === 'done') return x; fresh = true; const len = Math.round(+b.duration || 60);
-      x.clips = [{ id: `clip-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, url: `${BASE}/clipfiles/${b.video}`, thumb: `${BASE}/clipfiles/${b.thumb}`, start: 0, end: len, title: str(s.title || x.storyTitle, 100), hook: '', caption: str(s.caption, 300), hashtags: (s.hashtags || ['inthistown']).slice(0, 6), score: 0, why: '', evidence: '', kind: 'story', flags: [], rule: str(s.lines?.[0]?.say, 200), status: 'review', views: 0, postLinks: {} }];
+      x.clips = [{ id: `clip-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, url: `${BASE}/clipfiles/${b.video}`, thumb: `${BASE}/clipfiles/${b.thumb}`, start: 0, end: len, title: str(s.title || x.storyTitle, 100), hook: '', caption: str(s.caption, 300), hashtags: (s.hashtags || ['robloxstory']).slice(0, 6), score: 0, why: '', evidence: '', kind: 'story', flags: [], rule: str(s.lines?.[0]?.say, 200), status: 'review', views: 0, postLinks: {} }];
       Object.assign(x, { status: 'done', progress: 100, msg: 'Ready to watch', duration: len, finishedAt: now(), updatedAt: now(), error: null }); return x; });
     if (!j) return res.status(404).json({ error: 'unknown job' }); live.delete(id); stories.delete(id); if (fresh) push('🎬 Your video is ready', `"${j.storyTitle}". Tap to watch it, then post.`, `story-${id}`); res.json({ ok: true });
   });

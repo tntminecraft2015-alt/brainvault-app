@@ -1,4 +1,4 @@
-"""Cloud renderer for the "In this town..." stories (modal.com, free monthly credit).
+"""Cloud renderer for the "In this world..." stories (modal.com, free monthly credit).
 
 Mission Control POSTs a written story to `start`. `make` records the sound, splits the picture between
 several machines (`draw`), joins the pieces and sends the finished video back to Mission Control.

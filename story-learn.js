@@ -1,5 +1,5 @@
 // ── WHAT THE STORY MAKER LEARNS FROM ────────────────────────────────────────
-// Before it writes, it looks at (1) how our own "In this town" Shorts did and (2) which ones from other channels
+// Before it writes, it looks at (1) how our own story Shorts did and (2) which ones from other channels
 // are popular, turns that into a few short notes, and hands the notes plus our best story to the writer.
 // Rules that keep it honest:
 //   - a video YouTube barely showed (under 50 views) proves nothing, so it is never counted as a failure
@@ -21,10 +21,11 @@ function mountLearn({ getAppData, saveAppData, ask, ytAccess }) {
   const scriptOf = (c, title, id) => { const j = c.jobs.find(x => x.type === 'story' && x.script && (x.clips?.some(k => k.ytId === id) || norm(x.storyTitle) === norm(title))); return j?.script || HITS[norm(title)] || ''; };
   async function yt(tok, path) { const r = await fetch(path.startsWith('http') ? path : API + path, { headers: { Authorization: `Bearer ${tok}` }, signal: AbortSignal.timeout(30000) }), j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error?.message || `YouTube answered ${r.status}`); e.status = r.status; throw e; } return j; }
 
+  const jobOf = id => clips(getAppData()).jobs.find(j => j.type === 'story' && (j.clips || []).some(k => k.ytId === id));
   async function ours(tok) {
     const ch = (await yt(tok, 'channels?part=contentDetails&mine=true')).items?.[0]; if (!ch) throw new Error('No YouTube channel on this account');
     const ids = ((await yt(tok, `playlistItems?part=contentDetails&maxResults=50&playlistId=${ch.contentDetails.relatedPlaylists.uploads}`)).items || []).map(x => x.contentDetails.videoId); if (!ids.length) return { channel: ch.id, list: [] };
-    const list = ((await yt(tok, `videos?part=snippet,statistics,contentDetails&id=${ids.join(',')}`)).items || []).filter(v => /^in this town\b/i.test(v.snippet.title)).map(v => ({ id: v.id, title: str(v.snippet.title.replace(/\.*\s*#\w+/g, ''), 100), at: v.snippet.publishedAt, len: secs(v.contentDetails.duration), views: +v.statistics.viewCount || 0, likes: +v.statistics.likeCount || 0, comments: +v.statistics.commentCount || 0 }));
+    const list = ((await yt(tok, `videos?part=snippet,statistics,contentDetails&id=${ids.join(',')}`)).items || []).filter(v => jobOf(v.id) || /^in this (town|world)\b/i.test(v.snippet.title) || /^in this (town|world)\b|animated story/im.test(v.snippet.description || '')).map(v => ({ id: v.id, tone: jobOf(v.id)?.tone || null, title: str(v.snippet.title.replace(/\.*\s*#\w+/g, ''), 100), at: v.snippet.publishedAt, len: secs(v.contentDetails.duration), views: +v.statistics.viewCount || 0, likes: +v.statistics.likeCount || 0, comments: +v.statistics.commentCount || 0 }));
     return { channel: ch.id, list };
   }
   // watch time needs the extra "see analytics" permission; without it we still have views and likes
@@ -37,14 +38,14 @@ function mountLearn({ getAppData, saveAppData, ask, ytAccess }) {
     } catch (e) { if (e.status === 401 || e.status === 403) return false; if (!extra) { console.error('story learning: analytics failed:', e.message); return false; } }
   }
   async function popular(tok, own) {
-    const since = new Date(Date.now() - 90 * 24 * HOUR).toISOString(), found = (await yt(tok, `search?${new URLSearchParams({ part: 'id', type: 'video', videoDuration: 'short', order: 'viewCount', maxResults: '50', publishedAfter: since, relevanceLanguage: 'en', q: '"in this town" story' })}`)).items || []; if (!found.length) return [];
-    return ((await yt(tok, `videos?part=snippet,statistics,contentDetails&id=${found.map(x => x.id.videoId).join(',')}`)).items || []).filter(v => v.snippet.channelId !== own && /\b(town|rules?|never|don'?t|always)\b/i.test(v.snippet.title)).map(v => ({ title: str(v.snippet.title, 100), views: +v.statistics.viewCount || 0, likes: +v.statistics.likeCount || 0, len: secs(v.contentDetails.duration) })).filter(v => v.views >= 50000 && v.len > 15 && v.len <= 180).sort((a, b) => b.views - a.views).slice(0, 15);
+    const since = new Date(Date.now() - 90 * 24 * HOUR).toISOString(), found = (await yt(tok, `search?${new URLSearchParams({ part: 'id', type: 'video', videoDuration: 'short', order: 'viewCount', maxResults: '50', publishedAfter: since, relevanceLanguage: 'en', q: '"in this world" everyone roblox story' })}`)).items || []; if (!found.length) return [];
+    return ((await yt(tok, `videos?part=snippet,statistics,contentDetails&id=${found.map(x => x.id.videoId).join(',')}`)).items || []).filter(v => v.snippet.channelId !== own && /\b(world|town|everyone|born|rules?|roblox|story|love)\b/i.test(`${v.snippet.title} ${(v.snippet.tags || []).join(' ')}`)).map(v => ({ title: str(v.snippet.title, 100), views: +v.statistics.viewCount || 0, likes: +v.statistics.likeCount || 0, len: secs(v.contentDetails.duration) })).filter(v => v.views >= 50000 && v.len > 15 && v.len <= 180).sort((a, b) => b.views - a.views).slice(0, 15);
   }
 
   async function notes(videos, niche) {
     const c = clips(getAppData()), seen = rank(videos); if (!seen.length && !niche.length) return [];
-    const line = v => `- "${v.title}" | ${v.views} views (${verdict(v)}) | ${v.len}s long${v.watch ? `, watched ${v.watch}s on average (${v.pct}%)` : ''} | ${v.likes} likes${v.subs != null ? `, ${v.subs} new subscribers` : ''} | ${Math.round((Date.now() - new Date(v.at)) / HOUR)}h old`;
-    const text = (await ask({ model: 'claude-haiku-5-5', effort: 'low', system: `You study results for a channel of one-minute animated "In this town..." Shorts and write notes for the person who writes the next story.
+    const line = v => `- "${v.title}"${v.tone ? ` | ${v.tone}` : ''} | ${v.views} views (${verdict(v)}) | ${v.len}s long${v.watch ? `, watched ${v.watch}s on average (${v.pct}%)` : ''} | ${v.likes} likes${v.subs != null ? `, ${v.subs} new subscribers` : ''} | ${Math.round((Date.now() - new Date(v.at)) / HOUR)}h old`;
+    const text = (await ask({ model: 'claude-haiku-5-5', effort: 'low', system: `You study results for a channel of one-minute animated "In this world, everyone is born with..." Shorts (older ones began "In this town...") and write notes for the person who writes the next story.
 - Only say what the numbers support. A video marked "barely shown" says nothing about quality: never call it a failure or draw a lesson from it.
 - With only one or two widely shown videos you are describing what those had, not a proven rule. Word it that way.
 - From other channels take only patterns: kinds of rules, title wording, length. Never suggest copying a rule, plot or title.
@@ -74,6 +75,11 @@ Write 3 to 7 notes, one per line, each starting with "- ", under 25 words, concr
     const c = clips(getAppData()), now = c.learn || {}, best = rank(now.videos || [])[0] || { title: 'In This Town, Everybody Knocks Twice', id: 'jpbdyqFzn-M' };
     return { notes: now.notes || [], best: { title: best.title, script: scriptOf(c, best.title, best.id) }, past: (now.videos || []).map(v => v.title) };
   }
-  return { refresh, forWriter, state: () => { const l = get(); return { at: l.at || null, error: l.error || null, detail: !!l.detail, notes: l.notes || [], niche: (l.niche || []).length, videos: (l.videos || []).slice(0, 12).map(v => ({ ...v, verdict: verdict(v) })), best: rank(l.videos || [])[0]?.id || null }; } };
+  /** The kind of story people watch most, or null until every kind has 3 videos that were really shown. */
+  function bestTone(kinds) {
+    const score = kinds.map(t => { const l = (get().videos || []).filter(v => v.tone === t && v.views >= SHOWN); return l.length < 3 ? null : l.reduce((n, v) => n + Math.log10(v.views) + (v.pct || 60) / 100, 0) / l.length; });
+    return score.includes(null) ? null : kinds[score.indexOf(Math.max(...score))];
+  }
+  return { refresh, forWriter, bestTone, state: () => { const l = get(); return { at: l.at || null, error: l.error || null, detail: !!l.detail, notes: l.notes || [], niche: (l.niche || []).length, videos: (l.videos || []).slice(0, 12).map(v => ({ ...v, verdict: verdict(v) })), best: rank(l.videos || [])[0]?.id || null }; } };
 }
 module.exports = { mountLearn, rank, norm, verdict };
