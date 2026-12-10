@@ -11,7 +11,7 @@ const { makeStory, TONES } = require('./skits/story-auto'), { mountLearn } = req
 const PIN = process.env.STORY_PIN || '', RENDER_URL = (process.env.RENDER_URL || '').replace(/\/+$/, ''), RENDER_SECRET = process.env.RENDER_SECRET || '';
 const WORKER_URL = (process.env.WORKER_URL || '').replace(/\/+$/, ''), WORKER_SECRET = process.env.WORKER_SECRET || '';
 const BASE = (process.env.PUBLIC_BASE_URL || 'https://brainvault-app.onrender.com').replace(/\/+$/, '');
-const PRICE = { 'claude-haiku-5-5': [0.1e-6, 0.5e-6] };   // $ per token, in / out
+const PRICE = { 'claude-haiku-5-5': [0.1e-6, 0.5e-6], 'claude-haiku-4-5-20251001': [1e-6, 5e-6] };   // $ per token, in / out
 const str = (v, n) => String(v ?? '').trim().slice(0, n), now = () => new Date().toISOString();
 const same = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return y.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y); };
 
@@ -34,9 +34,22 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   const push = (title, body, tag) => { if (pushEnabled) for (const s of getAppData().pushSubscriptions || []) webpush.sendNotification(s, JSON.stringify({ title, body, tag, url: '/?open=clips' }), { TTL: 86400 }).catch(() => {}); };
   const fail = (id, error) => { live.delete(id); const j = set(id, { status: 'failed', error: str(error, 300), msg: 'Failed' }); if (j) push('🎬 Your video hit a problem', str(error, 120), `story-${id}`); };
 
+  // Dec 2026 fix: every draft was failing silently ("The story writer did not answer"). The writer asked for 40,000 output tokens and an
+  // effort setting the rest of this app never uses. Now it asks for a sane amount, drops the effort setting if the API rejects it, and
+  // falls back to the Haiku model the rest of Mission Control already runs on if the newer one is refused. The first fix that works is remembered.
+  const FALLBACK = 'claude-haiku-4-5-20251001'; let noEffort = false, useModel = null;
   async function ask({ model, effort, system, prompt }) {
     const key = getApiKey(); if (!key) throw new Error('No Anthropic API key set');
-    const r = await makeClient(key).messages.stream({ model, max_tokens: 40000, system, output_config: { effort }, messages: [{ role: 'user', content: prompt }] }).finalMessage();
+    const call = (m, withEffort) => makeClient(key).messages.stream({ model: m, max_tokens: 8000, system, ...(withEffort && effort ? { output_config: { effort } } : {}), messages: [{ role: 'user', content: prompt }] }).finalMessage();
+    const why = e => `${e?.status || ''} ${e?.error?.error?.message || e?.message || e}`.trim();
+    let r; model = useModel || model;
+    try { r = await call(model, !noEffort); }
+    catch (e) {
+      console.error(`story writer (${model}${noEffort ? '' : ', effort'}) failed: ${why(e)}`);
+      if (e?.status === 401 || e?.status === 403) throw new Error(`The Anthropic API key was refused (${why(e)})`);
+      try { r = await call(model, false); noEffort = true; }
+      catch (e2) { if (model === FALLBACK) throw new Error(`The story writer failed: ${why(e2)}`); console.error(`story writer (${model}) failed again: ${why(e2)}. Trying ${FALLBACK}.`); try { r = await call(FALLBACK, false); noEffort = true; useModel = model = FALLBACK; } catch (e3) { throw new Error(`The story writer failed: ${why(e3)}`); } }
+    }
     const [i, o] = PRICE[model] || [2e-6, 1e-5], usd = (r.usage?.input_tokens || 0) * i + (r.usage?.output_tokens || 0) * o; mutate(c => { c.spendUsd = +((c.spendUsd || 0) + usd).toFixed(5); });
     if (r.stop_reason === 'refusal') throw new Error('The writer declined this idea. Try a different one.');
     return { text: (r.content || []).filter(b => b.type === 'text').map(b => b.text).join(''), usd };
@@ -71,6 +84,8 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   app.get('/api/clips/stories/status', (req, res) => { const c = clips(getAppData()); res.json({ pin: !!PIN, renderer: !!(RENDER_URL && RENDER_SECRET), storage: !!(WORKER_URL && WORKER_SECRET), youtube: !!c.youtube?.tok && !c.youtube?.error, data: !getAppData().__unsafeToSave, daily: daily(c), waiting: c.jobs.filter(j => j.type === 'story').flatMap(j => j.clips || []).filter(x => x.status === 'review').length }); });
   app.post('/api/clips/stories', needPin, (req, res) => {
     const prompt = str(req.body?.prompt, 500), c0 = clips(getAppData()); if (getAppData().__unsafeToSave) return res.status(503).json({ error: 'Mission Control can\'t reach your saved data right now, so it can\'t start a video. Check the GitHub token on Render.' });
+    if (!RENDER_URL || !RENDER_SECRET) return res.status(503).json({ error: 'The video renderer isn\'t connected, so a story can\'t become a video yet. Deploy skits/modal_app.py to Modal, then set RENDER_URL and RENDER_SECRET on Render.' });
+    if (!getApiKey()) return res.status(503).json({ error: 'No Anthropic API key is set on Render, so the story can\'t be written.' });
     if (c0.jobs.filter(j => j.type === 'story' && !['done', 'failed'].includes(j.status)).length >= 3) return res.status(409).json({ error: 'Three videos are already being made. Wait for one to finish.' });
     const job = start(prompt); res.json({ ok: true, job });
   });
