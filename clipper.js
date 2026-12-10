@@ -128,7 +128,7 @@ async function getTrending(streamers, topics = []) {
 
 module.exports = mountClipper;
 module.exports._test = { twitchHotClips, bestWindow, twitchVodId };   // for the unit tests only
-function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled, storyLive = () => null }) {
+function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled, storyLive = () => null, stories = null }) {
   // data.clips = { streamers:[{login,layout,corner}], campaigns:[…], jobs:[…], spendUsd, scores:{id:{score,why,date}} }
   const clipsOf = d => { d.clips = d.clips || {}; const c = d.clips; c.streamers = c.streamers || []; c.campaigns = c.campaigns || []; c.jobs = c.jobs || []; c.scores = c.scores || {}; c.spendUsd = c.spendUsd || 0; return c; };
   const mutate = fn => { const d = getAppData(), c = clipsOf(d); const out = fn(c, d); saveAppData(d); return out; };
@@ -358,6 +358,7 @@ function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, web
     return { need: true };
   }
   app.get('/api/clips/worker/autopilot', workerOnly, (req, res) => {
+    if (stories) console.log(`  Daily story: ${stories.dailyCheck()}`);
     const c = clipsOf(getAppData());
     res.json({ ...apNeed(c), youtube: apOf(c).youtube.map(y => y.url), topics: apOf(c).topics.map(t => t.q), ytCookies: ytCookiesText(c), keep: keepFiles(c) });
   });
@@ -771,7 +772,7 @@ Timestamps in the transcript are seconds.${tx.full ? '' : ' The transcript is lo
     if (!YT_ID || !YT_SECRET) return res.status(400).send('Set YT_CLIENT_ID and YT_CLIENT_SECRET on Render first.');
     const state = crypto.randomBytes(16).toString('hex'); oauthStates.set(state, Date.now() + 15 * 60 * 1000);
     const q = new URLSearchParams({ client_id: YT_ID, redirect_uri: YT_REDIRECT, response_type: 'code', access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state,
-      scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly' });
+      scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly' });
     res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${q}`);
   });
   app.get('/api/clips/youtube/callback', async (req, res) => {
@@ -806,6 +807,7 @@ Timestamps in the transcript are seconds.${tx.full ? '' : ' The transcript is lo
     ytAccessTok = { v: t.access_token, exp: Date.now() + (t.expires_in - 120) * 1000 };
     return ytAccessTok.v;
   }
+  stories?.useYoutube(ytAccess);
   async function clipBytes(url) {
     // our own pass-through URL → fetch straight from the worker over the private network
     const m = String(url).match(/\/clipfiles\/([a-f0-9]{24}\.mp4)$/);

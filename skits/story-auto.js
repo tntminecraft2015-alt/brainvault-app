@@ -49,13 +49,13 @@ STYLE
 - Creepy and funny at once. The logic must hold: the ending follows from the rule and the second fact.
 - Breaking the rule does the SAME thing to everyone, every time. The examples differ in who broke it and why, not in what happened to them.
 - Each sentence follows from the one before. If someone moves to another place, say so.
-- 190 to 240 spoken words in total.
+- 160 to 200 spoken words in total. Shorter is better.
 
 ONLY THESE CAN BE SHOWN: a street of houses by day or night, porches, a neighbor's empty lot with only a front door left standing, Theo's living room and hallway, a front door with a window in it, a basement door, a classroom with a blackboard. People walking, running, hiding, freezing, waving, pointing, sitting, falling, sleeping. Someone vanishing, turning to stone, floating up, sinking into the floor, becoming giant or tiny. One tall thin creature. A note, sign, phone message or clock filling the screen. These objects: ${OBJ.join(', ')}. If the rule is about an object, it must be one of these.
 
 Completely original: not the plot of a known video, film or game. No real people or brands. Cartoon danger only: no blood, weapons, abuse, self-harm, or dangerous things a kid could copy.`;
 
-const writePrompt = ({ topic, avoid }) => `${topic ? `Direction from the channel owner: ${topic}\n` : ''}${avoid.length ? `Already made. Yours needs a different rule, a different threat and a different kind of ending:\n${avoid.slice(-20).map(a => `- ${a}`).join('\n')}\n` : ''}Avoid overused rules: lying, blinking, laughing, speaking, waving back, shadows, mirrors, masks, sirens, the floor being lava. Start from a tiny everyday habit instead.
+const writePrompt = ({ topic, avoid, learned }) => `${learned?.notes?.length ? `WHAT THE NUMBERS SAY SO FAR (use these when they fit, the rules above win)\n${learned.notes.map(n => `- ${n}`).join('\n')}\n\n` : ''}${learned?.best?.script ? `OUR BEST VIDEO SO FAR, for its rhythm only: how short the lines are, how fast it escalates, how the last line turns. Do not reuse its rule, threat, jokes, numbers or ending.\n<best>\n${learned.best.script}\n</best>\n\n` : ''}${topic ? `Direction from the channel owner: ${topic}\n` : ''}${avoid.length ? `Already made. Yours needs a different rule, a different threat and a different kind of ending:\n${avoid.slice(-20).map(a => `- ${a}`).join('\n')}\n` : ''}Avoid overused rules: lying, blinking, laughing, speaking, waving back, shadows, mirrors, masks, sirens, the floor being lava. Start from a tiny everyday habit instead.
 
 Write exactly this, nothing else:
 TITLE: In This Town, ... (under 60 characters)
@@ -109,7 +109,7 @@ function parseStory(text) {
   const ids = new Set(cast.map(c => c.id)), lines = body.split('\n').map(l => l.replace(/^[-*\d.\s]+(?=[A-Za-z"“])/, '').trim()).filter(Boolean).map(l => { const m = l.match(/^([a-z0-9]+)\s*:\s*(.+)$/i), by = m && ids.has(m[1].toLowerCase()) ? m[1].toLowerCase() : 'narrator'; return { by, say: (by === 'narrator' ? l.replace(/^theo\s*:\s*/i, '') : m[2]).replace(/[“”"*]/g, '').replace(/[—–]/g, ', ').replace(/\s+,/g, ',').trim() }; }).filter(l => /\w/.test(l.say));
   const all = lines.map(l => l.say).join(' '), n = wc(all).length;
   if (!/^in this town\b/i.test(all)) p.push('the story must start with "In this town,"'); if (lines[0] && wc(lines[0].say).length > 14) p.push('the first sentence is too long (12 words at most)');
-  if (n < 160 || n > 280) p.push(`${n} words (want 190 to 240)`); if (lines.length < 18) p.push('put one sentence on each line'); const bad = all.match(BANNED); if (bad) p.push(`not allowed: "${bad[0]}"`); if (!get('TITLE')) p.push('no title');
+  if (n < 135 || n > 225) p.push(`${n} words (want 160 to 200)`); if (lines.length < 18) p.push('put one sentence on each line'); const bad = all.match(BANNED); if (bad) p.push(`not allowed: "${bad[0]}"`); if (!get('TITLE')) p.push('no title');
   return { story: { title: get('TITLE').slice(0, 90), caption: get('CAPTION').slice(0, 180), hashtags: get('TAGS').split(/[,\s]+/).map(t => t.replace(/\W/g, '')).filter(Boolean).slice(0, 4), fact: get('FACT'), cast, lines }, words: n, problems: p };
 }
 
@@ -137,11 +137,11 @@ function stage(s, i, ids) {
 }
 // the object a piece of narration names, so the picture never misses it
 const OBJ_WORDS = { tv: 'tv|television', trashcan: 'trash ?can|garbage', bathtub: 'bathtub|tub', shoes: 'shoes?|sneakers?|boots?', bike: 'bike|bicycle', table: 'table|desk', bed: 'bed', box: 'box|package|boxes', dog: 'dog|puppy', cat: 'cat|kitten', fridge: 'fridge|refrigerator' };
-const namedObj = t => OBJ.find(o => new RegExp(`\b(${OBJ_WORDS[o] || o + 's?'})\b`, 'i').test(t));
+const namedObj = t => OBJ.find(o => new RegExp(`\\b(?:${OBJ_WORDS[o] || o + 's?'})\\b`, 'i').test(t));
 
 /** Make one story ready for story-render.js. `past` = earlier titles. Returns the story; .cost fields are up to the caller's ask(). */
-async function makeStory(ask, { topic, past = [], tries = 3, log = () => {} } = {}) {
-  const write = extra => ask({ ...WRITER, system: WRITE_SYS, prompt: writePrompt({ topic, avoid: past }) + extra }), SEEDS = ['Start from something people do at home.', 'Start from something that happens on the street or between neighbors.', 'Start from something that happens at school or at bedtime.'];
+async function makeStory(ask, { topic, learned = null, past = [], tries = 3, log = () => {} } = {}) {
+  const write = extra => ask({ ...WRITER, system: WRITE_SYS, prompt: writePrompt({ topic, avoid: past, learned }) + extra }), SEEDS = ['Start from something people do at home.', 'Start from something that happens on the street or between neighbors.', 'Start from something that happens at school or at bedtime.'];
   const drafts = (await Promise.allSettled(SEEDS.slice(0, DRAFTS).map(s => write('\n\n' + s)))).filter(x => x.status === 'fulfilled').map(x => x.value); if (!drafts.length) throw new Error('The story writer did not answer');
   let r = null, note = ''; for (let i = 0; i < tries; i++) {
     r = parseStory(await write(`\n\nHere are ${drafts.length} drafts. Pick the one with the strongest rule, the clearest logic and the best twist. Then rewrite it better: fix anything confusing or inconsistent, make sure the consequence is identical every time, make sure the second fact is planted early and really wins at the end, cut weak lines, keep every sentence showable, and make the last line land. Send only the finished version in the format above.\n\n${drafts.map((d, k) => `=== DRAFT ${k + 1} ===\n${d}`).join('\n\n')}${note}`));
@@ -152,7 +152,7 @@ async function makeStory(ask, { topic, past = [], tries = 3, log = () => {} } = 
   let prev = null; const got = pieces.map((p, i) => { const s = shots[i + 1] ? parseShot(shots[i + 1], ids, prev) : { ...prev, snd: null, card: null, clock: null, obj: null, cam: 'medium' }; if (prev && s.cam === prev.cam) s.cam = { wide: 'medium', full: 'low', medium: 'full', close: 'medium', low: 'medium', high: 'medium', behind: 'full' }[s.cam]; if (!s.who.length && !s.card && !s.clock && p.by !== 'narrator') s.who = [{ id: p.by, mark: 'c', do: ids[p.by] === 'creature' ? 'polite' : 'idle', face: 'calm', look: '', fx: null }]; return prev = s; });
   // a card or clock is worth one look: the next shot goes back to the people
   const seen = new Set(); let clocks = 0; got.forEach(s => { if (s.card) { const k = s.card.join(); if (seen.has(k)) s.card = null; seen.add(k); } if (s.clock && clocks++) s.clock = null; });
-  got.forEach((s, i) => { const o = namedObj(pieces[i].txt); if (!o || s.card || s.clock) return; s.obj = o; if (/(now|just|only|sits?|sat|becomes?|became|turn(s|ed)? into|into|left|of|is|are)/i.test(pieces[i].txt) && !/I/.test(pieces[i].txt) && pieces[i].by === 'narrator') { s.who = []; if (['close', 'wide', 'high'].includes(s.cam)) s.cam = 'medium'; } });
+  got.forEach((s, i) => { const o = namedObj(pieces[i].txt); if (!o || s.card || s.clock) return; s.obj = o; if (/\b(now|just|only|sits?|sat|becomes?|became|turn(s|ed)? into|into|left|of|is|are)\b/i.test(pieces[i].txt) && !/\bI\b/.test(pieces[i].txt) && pieces[i].by === 'narrator') { s.who = []; if (['close', 'wide', 'high'].includes(s.cam)) s.cam = 'medium'; } });
   // an empty street is a wasted second: keep whoever was just there, or Theo watching
   got.forEach((s, i) => { if (!s.who.length && !s.card && !s.clock && !s.obj) { const p = got[i - 1]; s.who = p?.who.length && p.spot === s.spot && !p.who.some(o => ['vanish', 'sink'].includes(o.fx)) ? p.who.map(o => ({ ...o, fx: null })) : [{ id: 'theo', mark: 'c', do: 'think', face: 'worried', look: '', fx: null }]; } if (s.card) s.obj = null; });
   const lines = st.lines.map((l, li) => ({ by: l.by, say: l.say, shots: pieces.map((p, i) => ({ p, i })).filter(x => x.p.li === li).map(({ p, i }) => ({ ...(p.w ? { w: p.w } : {}), ...stage(got[i], i, ids) })) })); lines[0].speed = 1.08;

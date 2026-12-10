@@ -7,7 +7,7 @@
 // Env: STORY_PIN (asked once per phone; this site has no login), RENDER_URL + RENDER_SECRET (the cloud renderer).
 
 const crypto = require('crypto');
-const { makeStory } = require('./skits/story-auto');
+const { makeStory } = require('./skits/story-auto'), { mountLearn } = require('./story-learn');
 const PIN = process.env.STORY_PIN || '', RENDER_URL = (process.env.RENDER_URL || '').replace(/\/+$/, ''), RENDER_SECRET = process.env.RENDER_SECRET || '';
 const WORKER_URL = (process.env.WORKER_URL || '').replace(/\/+$/, ''), WORKER_SECRET = process.env.WORKER_SECRET || '';
 const BASE = (process.env.PUBLIC_BASE_URL || 'https://brainvault-app.onrender.com').replace(/\/+$/, '');
@@ -28,6 +28,7 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   const mutate = fn => { const d = getAppData(), out = fn(clips(d), d); saveAppData(d); return out; };
   const find = (c, id) => c.jobs.find(j => j.id === id && j.type === 'story');
   const set = (id, patch) => mutate(c => { const j = find(c, id); if (j) Object.assign(j, patch, { updatedAt: now() }); return j; });
+  let ytAccess = async () => { throw new Error('YouTube isn\'t connected'); };
   const live = new Map(), stories = new Map();   // progress ticks, and written stories (kept in memory only, so a failed render can be retried for free)
   const rendererOnly = (req, res, next) => same(req.get('x-render-secret'), RENDER_SECRET) ? next() : res.status(401).json({ error: 'bad secret' });
   const push = (title, body, tag) => { if (pushEnabled) for (const s of getAppData().pushSubscriptions || []) webpush.sendNotification(s, JSON.stringify({ title, body, tag, url: '/?open=clips' }), { TTL: 86400 }).catch(() => {}); };
@@ -41,12 +42,15 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
     return { text: (r.content || []).filter(b => b.type === 'text').map(b => b.text).join(''), usd };
   }
 
+  const learn = mountLearn({ getAppData, saveAppData, ytAccess: () => ytAccess(), ask });
+
   async function write(id, prompt) {
     let usd = 0;
     try {
       const past = clips(getAppData()).jobs.filter(j => j.type === 'story' && j.id !== id && j.storyTitle).map(j => j.storyTitle);
-      const s = await makeStory(async a => { const r = await ask(a); usd += r.usd; return r.text; }, { topic: prompt, past: ['In This Town, Everybody Knocks Twice', 'In This Town, Nobody Wears Shoes Inside', ...past], log: m => console.log(`story ${id}: ${m}`) });
-      stories.set(id, s); set(id, { storyTitle: s.title, source: { title: s.title, channel: 'In this town' }, costUsd: +usd.toFixed(4) }); await render(id);
+      const learned = await learn.forWriter();
+      const s = await makeStory(async a => { const r = await ask(a); usd += r.usd; return r.text; }, { topic: prompt, learned, past: [...new Set(['In This Town, Everybody Knocks Twice', 'In This Town, Nobody Wears Shoes Inside', 'In This Town, Everybody Counts The Stairs', ...learned.past, ...past])], log: m => console.log(`story ${id}: ${m}`) });
+      stories.set(id, s); set(id, { storyTitle: s.title, script: s.lines.map(l => (l.by === 'narrator' ? '' : `${l.by}: `) + l.say).join('\n'), source: { title: s.title, channel: 'In this town' }, costUsd: +usd.toFixed(4) }); await render(id);
     } catch (e) { console.error(`story ${id} writing failed:`, e.message); fail(id, e.message); }
   }
   async function render(id) {
@@ -58,13 +62,31 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   }
 
   // ── from your phone ──
-  app.get('/api/clips/stories/status', (req, res) => { const c = clips(getAppData()); res.json({ pin: !!PIN, renderer: !!(RENDER_URL && RENDER_SECRET), storage: !!(WORKER_URL && WORKER_SECRET), youtube: !!c.youtube?.tok && !c.youtube?.error }); });
+  app.get('/api/clips/stories/status', (req, res) => { const c = clips(getAppData()); res.json({ pin: !!PIN, renderer: !!(RENDER_URL && RENDER_SECRET), storage: !!(WORKER_URL && WORKER_SECRET), youtube: !!c.youtube?.tok && !c.youtube?.error, data: !getAppData().__unsafeToSave, daily: daily(c), waiting: c.jobs.filter(j => j.type === 'story').flatMap(j => j.clips || []).filter(x => x.status === 'review').length }); });
   app.post('/api/clips/stories', needPin, (req, res) => {
     const prompt = str(req.body?.prompt, 500), c0 = clips(getAppData()); if (getAppData().__unsafeToSave) return res.status(503).json({ error: 'Mission Control can\'t reach your saved data right now, so it can\'t start a video. Check the GitHub token on Render.' });
     if (c0.jobs.filter(j => j.type === 'story' && !['done', 'failed'].includes(j.status)).length >= 3) return res.status(409).json({ error: 'Three videos are already being made. Wait for one to finish.' });
-    const job = { id: `job-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, type: 'story', status: 'writing', createdAt: now(), updatedAt: now(), prompt, source: { title: prompt || 'Surprise story', channel: 'In this town' }, progress: 5, msg: 'Writing the story…', clips: [], costUsd: 0 };
-    mutate(c => { c.jobs.unshift(job); }); res.json({ ok: true, job }); write(job.id, prompt);
+    const job = start(prompt); res.json({ ok: true, job });
   });
+  function start(prompt, extra = {}) {
+    const job = { id: `job-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, type: 'story', status: 'writing', createdAt: now(), updatedAt: now(), prompt, source: { title: prompt || 'Surprise story', channel: 'In this town' }, progress: 5, msg: 'Writing the story…', clips: [], costUsd: 0, ...extra };
+    mutate(c => { c.jobs.unshift(job); }); write(job.id, prompt); return job;
+  }
+
+  // ── one new video a day ──
+  // data.clips.daily = { on, hour, last }. On by default. The clip worker checks in every 2 hours, which wakes this site up, so the
+  // video is started at the first check-in after the chosen hour (New York time). It waits in Review: nothing is posted by itself.
+  const TZ = process.env.APP_TZ || 'America/New_York', clock = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour }; };
+  const daily = c => ({ on: true, hour: 10, last: null, ...(c.daily || {}) }), WAITING = 3;
+  function dailyCheck() {
+    const d = getAppData(); if (d.__unsafeToSave || !PIN || !RENDER_URL || !RENDER_SECRET || !getApiKey()) return 'not set up'; const c = clips(d), s = daily(c), t = clock();
+    if (!s.on) return 'off'; if (s.last === t.day) return 'done today'; if (t.hour < s.hour) return 'too early'; const st = c.jobs.filter(j => j.type === 'story');
+    if (st.some(j => !['done', 'failed'].includes(j.status))) return 'one is being made'; if (st.flatMap(j => j.clips || []).filter(x => x.status === 'review').length >= WAITING) return 'enough waiting to be watched';
+    mutate(c2 => { c2.daily = { ...daily(c2), last: t.day }; }); start('', { daily: true }); return 'started';
+  }
+  app.post('/api/clips/stories/daily', needPin, (req, res) => { if (getAppData().__unsafeToSave) return res.status(503).json({ error: 'Mission Control can\'t reach your saved data right now. Check the GitHub token on Render.' }); const b = req.body || {}, h = Number(b.hour); const s = mutate(c => c.daily = { ...daily(c), ...(typeof b.on === 'boolean' ? { on: b.on } : {}), ...(Number.isInteger(h) && b.hour !== null && b.hour !== '' && h >= 0 && h <= 23 ? { hour: h } : {}) }); res.json({ ok: true, daily: s }); });
+  app.get('/api/clips/stories/learn', (req, res) => res.json(learn.state()));
+  app.post('/api/clips/stories/learn', needPin, async (req, res) => { try { await learn.refresh(); res.json(learn.state()); } catch (e) { res.status(502).json({ error: e.message }); } });
   app.post('/api/clips/stories/:id/retry', needPin, async (req, res) => {
     const j = find(clips(getAppData()), req.params.id); if (!j || j.status !== 'failed') return res.status(404).json({ error: 'Nothing to retry' });
     res.json({ ok: true }); if (stories.has(j.id)) { set(j.id, { error: null }); render(j.id).catch(e => fail(j.id, e.message)); } else { set(j.id, { status: 'writing', error: null, progress: 5, msg: 'Writing the story…' }); write(j.id, j.prompt); }
@@ -88,7 +110,7 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   app.post('/api/clips/stories/:id/fail', rendererOnly, (req, res) => { const j = find(clips(getAppData()), req.params.id); if (j && j.status !== 'done') fail(j.id, req.body?.error || 'The animation failed'); res.json({ ok: true }); });
 
   // a restart loses the work in progress: say so instead of showing a bar that never moves
-  setInterval(() => { const t = Date.now(); for (const j of clips(getAppData()).jobs) if (j.type === 'story') { const age = t - new Date(j.renderAt && j.status === 'rendering' ? j.renderAt : j.updatedAt); if ((j.status === 'writing' && age > 12 * 60e3) || (j.status === 'rendering' && age > 50 * 60e3)) fail(j.id, 'This one got stuck and was stopped. Tap Try again.'); } }, 60e3).unref();
-  return { live: id => live.get(id) };
+  setInterval(() => { const t = Date.now(); for (const j of clips(getAppData()).jobs) if (j.type === 'story') { const age = t - new Date(j.renderAt && j.status === 'rendering' ? j.renderAt : j.updatedAt); if ((j.status === 'writing' && age > 12 * 60e3) || (j.status === 'rendering' && age > 50 * 60e3)) fail(j.id, 'This one got stuck and was stopped. Tap Try again.'); } dailyCheck(); }, 60e3).unref();
+  return { live: id => live.get(id), dailyCheck, useYoutube: fn => { ytAccess = fn; } };
 }
 module.exports = { mountStories, needPin };

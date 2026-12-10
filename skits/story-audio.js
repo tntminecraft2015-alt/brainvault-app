@@ -2,7 +2,7 @@
 // Returns the timeline (when every line, shot, word and knock happens) and the finished stereo mix.
 const fs = require('fs'), path = require('path');
 const SR = 24000, FPS = 30;
-const CAST = { narrator: { voice: 'am_puck', speed: 1.24 }, fake: { voice: 'am_michael', speed: 0.94, pitch: 0.97, room: 0.5, muffle: 1 }, monster: { voice: 'am_onyx', speed: 1.02, pitch: 0.8, room: 0.45 } };
+const CAST = { narrator: { voice: 'am_puck', speed: 1.24, pitch: 1.25, keep: 1 }, fake: { voice: 'am_michael', speed: 0.94, pitch: 0.97, room: 0.5, muffle: 1 }, monster: { voice: 'am_onyx', speed: 1.02, pitch: 0.8, room: 0.45 } };
 const rand = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647 * 2 - 1;
 const R = rand(4242), sin = (f, t) => Math.sin(2 * Math.PI * f * t);
 const synth = (sec, fn) => Float32Array.from({ length: sec * SR | 0 }, (_, i) => fn(i / SR, i / SR / sec));
@@ -49,6 +49,7 @@ async function align(asr, a, words) {   // when each word is really spoken; fall
 }
 
 SFX.bell = () => room(synth(1.1, t => (sin(1180, t) + 0.6 * sin(1570, t) + 0.3 * sin(2960, t)) * (0.6 + 0.4 * Math.sign(sin(17, t))) * Math.exp(-t * 2.2) * 0.22), 0.4, 0.8);
+SFX.step = () => room(synth(0.22, t => (sin(118, t) * 0.9 * Math.exp(-t * 34) + sin(290, t) * 0.35 * Math.exp(-t * 60) + R() * 0.45 * Math.exp(-t * 190))), 0.5, 0.5);
 SFX.pop = () => synth(0.16, t => sin(380 + 2400 * t, t) * Math.exp(-t * 24) * 0.55);
 const castVoice = (story, by) => CAST[by] || (v => v ? (v.creature ? { voice: v.voice, speed: 1.02, pitch: 0.82, room: 0.45 } : { voice: v.voice, speed: 1.12 }) : CAST.narrator)(story.voices?.[by]);
 
@@ -62,22 +63,22 @@ async function makeAudio(story, dep, deps) {
     const t0 = t; let say = [];
     if (ln.before) { const d = knock(ln.before[0], t + 0.02); t += d + 0.3; }
     if (ln.say) {
-      const c = castVoice(story, ln.by), raw = (await tts.generate(ln.say, { voice: c.voice, speed: ln.speed || c.speed })).audio; let s = 0, e = raw.length - 1; while (s < e && Math.abs(raw[s]) < 0.0015) s++; while (e > s && Math.abs(raw[e]) < 0.006) e--;
+      const c = castVoice(story, ln.by), raw = (await tts.generate(ln.say, { voice: c.voice, speed: (ln.speed || c.speed) / (c.keep ? c.pitch : 1) })).audio; let s = 0, e = raw.length - 1; while (s < e && Math.abs(raw[s]) < 0.0015) s++; while (e > s && Math.abs(raw[e]) < 0.006) e--;
       let a = raw.slice(Math.max(0, s - 2200), Math.min(raw.length, e + 1500)); const ws = ln.say.split(/\s+/), al = await align(asr, a, ws), k = c.pitch || 1; if (k !== 1) a = pitch(a, k);
       let top = 0.01; for (const v of a) top = Math.max(top, Math.abs(v)); a = a.map(v => v / top * 0.82); const d = a.length / SR; if (c.muffle) a = lowpass(a, 1500).map(v => v * 1.5); if (c.room) a = room(a, c.room);
       put(t, a, ln.by === 'narrator' ? 1 : 0.95); say = al.map(([x, y], i) => [t + x / k, t + y / k, ws[i]]); words.push(...say.map(([x, y, w], i) => ({ s: +x.toFixed(3), e: +y.toFixed(3), w, by: ln.by, hot: (ln.accent || []).some(z => w.replace(/\W/g, '') === z), last: i === say.length - 1 }))); t += d;
-    } else { if (ln.knocks) stops.push([t - 0.1, t + ln.hold]); knock(ln.knocks[0], t); t += ln.hold; }
+    } else { if (ln.knocks) stops.push([t - 0.1, t + ln.hold]); if (ln.knocks) knock(ln.knocks[0], t); t += ln.hold; }
     if (ln.say && ln.knocks) { const p = KNOCKS[ln.knocks[0]]; knock(ln.knocks[0], t - 0.02); t += p.at.at(-1) + (ln.by === 'narrator' ? 0.16 : 0); }
     for (const [n, w] of ln.sfx || []) put(say[w][0], SFX[n](), 0.8); if (ln.hit) put(say.at(-1)[0], SFX.hit(), 0.8);
     t += (ln.after || 0) + (ln.gap ?? 0.03); t = Math.round(t * FPS) / FPS;
     const starts = ln.shots.map((s, i) => i === 0 ? (li ? t0 : 0) : s.w != null ? say[s.w][0] - 0.05 : t0 + s.at);
-    ln.shots.forEach((s, i) => { const a = Math.round(starts[i] * FPS) / FPS, b = i + 1 < starts.length ? Math.round(starts[i + 1] * FPS) / FPS : t; shots.push({ ...s, t0: a, t1: b, line: li }); if (s.place !== shots.at(-2)?.place) put(Math.max(0, a - 0.14), SFX.whoosh(), 0.28); if (s.mood === 'red' && !s.quiet && shots.at(-2)?.mood !== 'red') put(a, SFX.hit(), 0.6); if (s.snd && SFX[s.snd]) put(a + 0.05, SFX[s.snd](), 0.7); });
+    ln.shots.forEach((s, i) => { const a = Math.round(starts[i] * FPS) / FPS, b = i + 1 < starts.length ? Math.round(starts[i + 1] * FPS) / FPS : t; shots.push({ ...s, t0: a, t1: b, line: li }); if (s.place !== shots.at(-2)?.place) put(Math.max(0, a - 0.14), SFX.whoosh(), 0.28); if (s.mood === 'red' && !s.quiet && shots.at(-2)?.mood !== 'red') put(a, SFX.hit(), 0.6); for (const [o, , bad] of s.pops || []) put(a + o, bad ? SFX.hit() : SFX.step(), bad ? 0.75 : 0.6); if (s.snd && SFX[s.snd]) put(a + 0.05, SFX[s.snd](), 0.7); });
   }
   const dur = t, tA = shots.find(s => s.clock)?.t0 ?? dur * 0.4, tB = shots.filter(s => s.mood === 'black').at(-1)?.t1 ?? dur * 0.8, tense = x => x > tA && x < tB ? Math.min(1, (x - tA) / 8) : 0;
   const [L, Rr] = music(dur, tense, stops), N = dur * SR | 0, duck = new Float32Array(N).fill(1); for (const w of words) for (let i = Math.max(0, (w.s - 0.05) * SR | 0); i < Math.min(N, (w.e + 0.1) * SR); i++) duck[i] = 0.62;
   for (let i = 1; i < N; i++) duck[i] = duck[i - 1] + (duck[i] - duck[i - 1]) * 0.0008; for (let i = 0; i < N; i++) { L[i] *= duck[i]; Rr[i] *= duck[i]; }
   for (const [at, a, g, pan] of items) { const o = at * SR | 0; for (let i = 0; i < a.length && o + i < N; i++) if (o + i >= 0) { L[o + i] += a[i] * g * Math.min(1, 2 * (1 - pan)); Rr[o + i] += a[i] * g * Math.min(1, 2 * pan); } }
-  return { timeline: { fps: FPS, duration: dur, shots, words, knocks, cast: story.cast || [], creatures: Object.keys(story.voices || {}).filter(k => story.voices[k].creature) }, L: L.map(Math.tanh), R: Rr.map(Math.tanh) };
+  return { timeline: { fps: FPS, clock: story.clock, duration: dur, shots, words, knocks, cast: story.cast || [], creatures: Object.keys(story.voices || {}).filter(k => story.voices[k].creature) }, L: L.map(Math.tanh), R: Rr.map(Math.tanh) };
 }
 function wav(file, L, R2) { const n = L.length, b = Buffer.alloc(44 + n * 4); b.write('RIFF'); b.writeUInt32LE(36 + n * 4, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22); b.writeUInt32LE(SR, 24); b.writeUInt32LE(SR * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 4, 40); for (let i = 0; i < n; i++) { b.writeInt16LE(Math.round(L[i] * 32000), 44 + i * 4); b.writeInt16LE(Math.round(R2[i] * 32000), 46 + i * 4); } fs.writeFileSync(file, b); }
 module.exports = { makeAudio, wav, FPS, SR };
