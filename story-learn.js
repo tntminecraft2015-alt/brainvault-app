@@ -70,9 +70,10 @@ Write 3 to 7 notes, one per line, each starting with "- ", under 25 words, concr
     } catch (e) { save({ error: str(e.message, 200), triedAt: new Date().toISOString() }); throw e; }
   })().finally(() => { running = null; });
   /** What the writer gets. Refreshes first when the numbers are old; a YouTube problem never stops a video. */
-  async function forWriter() {
-    const l = get(); if (!l.at || Date.now() - new Date(l.at) > 10 * HOUR) await refresh().catch(e => console.error('story learning skipped:', e.message));
-    const c = clips(getAppData()), now = c.learn || {}, best = rank(now.videos || [])[0] || { title: 'In This Town, Everybody Knocks Twice', id: 'jpbdyqFzn-M' };
+  // format = 'town' or 'world': the best video shown to the writer is one of the same format ("In this town" titles are town, the rest world)
+  async function forWriter(format) {
+    const l = get(); if (!l.at || Date.now() - new Date(l.at) > HOUR) await refresh().catch(e => console.error('story learning skipped:', e.message));
+    const c = clips(getAppData()), now = c.learn || {}, same = (now.videos || []).filter(v => !format || (/^in this town\b/i.test(v.title) ? 'town' : 'world') === format), best = rank(same)[0] || (format === 'world' ? { title: 'Two Percent', id: 'vuKyHJ7Vxhc' } : { title: 'In This Town, Everybody Knocks Twice', id: 'jpbdyqFzn-M' });
     return { notes: now.notes || [], best: { title: best.title, script: scriptOf(c, best.title, best.id) }, past: (now.videos || []).map(v => v.title) };
   }
   /** The kind of story people watch most, or null until every kind has 3 videos that were really shown. */
