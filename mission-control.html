@@ -2034,6 +2034,16 @@
   </div>
 </div>
 
+<!-- API CREDIT POPUP: shown whenever the Anthropic balance is at $0 (see /api/credit in server.js) -->
+<div class="overlay" id="creditModal" role="alertdialog" aria-labelledby="creditTitle" aria-describedby="creditBody" style="z-index:500">
+  <div class="modal" style="text-align:center">
+    <div style="font-size:40px;line-height:1;margin:4px 0 10px" aria-hidden="true">🪫</div>
+    <div class="modal-title" id="creditTitle">Your AI credit is at $0</div>
+    <div id="creditBody" style="opacity:.85;line-height:1.5;margin:6px 0 16px">Anthropic is refusing requests, so ED, Coach, research and new videos are paused.<br>Add credit and everything starts again on its own.<span id="creditSince" style="display:block;opacity:.7;font-size:13px;margin-top:8px"></span></div>
+    <div class="modal-btns"><a class="modal-btn ok" href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener" onclick="closeModal('creditModal')" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">Add credit</a><button class="modal-btn" onclick="closeModal('creditModal')">Later</button></div>
+  </div>
+</div>
+
 <!-- QUEST TIME WHEEL MODAL -->
 <div class="overlay" id="timeWheelModal">
   <div class="modal time-wheel-modal">
@@ -8910,6 +8920,17 @@ async function clipsPost(id,body){
   }catch(e){ delete c.posting; await clipsLoadState(); const now=clpFind(id).c; showToast(`Posting failed: ${e.message}. ${now?.status==='review'?'It is back in Review.':'It is in Stats to try again.'}`); }
   clipsStats=null; clipsRefresh(); clipsSchedulePoll();
 }
+
+// ── API credit popup ── checked on open, when the app comes back to the screen, and every 10 minutes.
+// "Later" hides it until the next time the app is opened; it comes back by itself while the balance is still $0.
+let creditShown = false;
+async function creditPoll(){
+  try{ const r=await fetch('/api/credit',{cache:'no-store'}); if(!r.ok) return; const c=await r.json();
+    if(c.out&&!creditShown){ creditShown=true; document.getElementById('creditSince').textContent=c.since?`Since ${new Date(c.since).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}`:''; openModal('creditModal'); }
+    else if(!c.out){ creditShown=false; closeModal('creditModal'); }
+  }catch{}
+}
+creditPoll(); setInterval(creditPoll, 10*60e3); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) creditPoll(); });
 
 function openClipsFromPush(){ clipsView='review'; clipsState=null; goToMobTab('clips'); }
 { const q=new URLSearchParams(location.search);

@@ -310,9 +310,34 @@ function getApiKey() {
 }
 
 function makeClient(key) {
-  if (key?.startsWith('sk-ant-oat')) return new Anthropic({ authToken: key });
-  return new Anthropic({ apiKey: key });
+  return watchCredit(key?.startsWith('sk-ant-oat') ? new Anthropic({ authToken: key }) : new Anthropic({ apiKey: key }));
 }
+
+// ── API CREDIT WATCH ──────────────────────────────────────────────────────────
+// Anthropic has no "what's my balance" API for a normal key, so the balance being at $0 is known the moment any call is
+// refused for credit. Every client from makeClient reports in: a credit refusal sets data.apiCredit = { out: true, since },
+// the next call that works clears it. The page shows a popup while it's out (GET /api/credit). If nothing has called the
+// API for a while, a 1-token check (a tiny fraction of a cent) runs, so it's noticed even on a quiet day and cleared soon after a top-up.
+const isNoCredit = e => /credit balance/i.test(`${e?.error?.error?.message || ''} ${e?.message || ''}`);
+let creditCheckedAt = 0;
+function creditMark(out) {
+  creditCheckedAt = Date.now(); const d = getAppData(); if (d.__unsafeToSave || !!d.apiCredit?.out === out) return;
+  d.apiCredit = out ? { out: true, since: new Date().toISOString() } : { out: false, back: new Date().toISOString() }; saveAppData(d);
+  console.log(out ? '  API credit: OUT (calls are refused for credit)' : '  API credit: back');
+}
+function watchCredit(client) {
+  const m = client.messages, create = m.create.bind(m), stream = m.stream.bind(m);
+  m.create = (...a) => { const p = create(...a); p.then(() => creditMark(false), e => { if (isNoCredit(e)) creditMark(true); }); return p; };
+  m.stream = (...a) => { const st = stream(...a); st.on('finalMessage', () => creditMark(false)); st.on('error', e => { if (isNoCredit(e)) creditMark(true); }); return st; };
+  return client;
+}
+async function creditCheck() {
+  const key = getApiKey(), out = !!getAppData().apiCredit?.out; if (!key || Date.now() - creditCheckedAt < (out ? 30 : 6 * 60) * 60e3) return;
+  creditCheckedAt = Date.now();
+  try { await makeClient(key).messages.create({ model: 'claude-haiku-4-5-20251001', max_tokens: 1, messages: [{ role: 'user', content: 'ok' }] }); }
+  catch (e) { if (!isNoCredit(e)) console.error('  API credit check:', e?.status || '', e?.message || e); }
+}
+setTimeout(() => { creditCheck(); setInterval(creditCheck, 5 * 60e3).unref(); }, 45e3).unref();
 
 // ── PUSH NOTIFICATIONS (VAPID / Web Push) ─────────────────────────────────────
 const VAPID_PUBLIC  = process.env.VAPID_PUBLIC_KEY  || '';
@@ -2033,6 +2058,7 @@ async function edDailyResearch() {
 const coach = require('./football')(app, { getApiKey, makeClient, runChatTurn, getAppData, saveAppData, brain, today });
 
 // ── CLIP STUDIO (Clips tab: trending streamer videos → clip worker → review + post) ──
+app.get('/api/credit', (req, res) => { const c = getAppData().apiCredit || {}; res.json({ out: !!c.out, since: c.since || null }); });
 const { mountStories } = require('./stories');
 const storyJobs = mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled: PUSH_ENABLED });
 require('./clipper')(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled: PUSH_ENABLED, storyLive: storyJobs.live, stories: storyJobs });
