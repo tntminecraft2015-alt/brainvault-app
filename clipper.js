@@ -358,7 +358,7 @@ function mountClipper(app, { getApiKey, makeClient, getAppData, saveAppData, web
     return { need: true };
   }
   app.get('/api/clips/worker/autopilot', workerOnly, (req, res) => {
-    if (stories) console.log(`  Daily story: ${stories.dailyCheck()}`);
+    if (stories) { console.log(`  Daily story: ${stories.dailyCheck()}`); stories.weeklyCheck().then(w => console.log(`  Weekly compilation: ${w}`), e => console.error('weekly compilation:', e.message)); }
     const c = clipsOf(getAppData());
     res.json({ ...apNeed(c), youtube: apOf(c).youtube.map(y => y.url), topics: apOf(c).topics.map(t => t.q), ytCookies: ytCookiesText(c), keep: keepFiles(c) });
   });
@@ -761,7 +761,7 @@ Timestamps in the transcript are seconds.${tx.full ? '' : ' The transcript is lo
   // Clip files the worker must keep: anything you haven't finished with (review, approved, editing, posting)
   function keepFiles(c) {
     const names = new Set();
-    for (const j of c.jobs) for (const x of j.clips || []) if (OPEN_STATUSES.includes(x.status) || x.posting)
+    for (const j of c.jobs) for (const x of j.clips || []) if (OPEN_STATUSES.includes(x.status) || x.posting || (j.type === 'story' && x.ytId && Date.now() - new Date(x.postedAt || 0) < 14 * 864e5))   // posted stories: kept for the weekly compilation
       for (const u of [x.url, x.thumb]) { const m = String(u || '').match(/\/(?:clipfiles|files|clips)\/([a-f0-9]{24}\.(?:mp4|jpg))$/); if (m) names.add(m[1]); }
     return [...names];
   }
@@ -821,7 +821,7 @@ Timestamps in the transcript are seconds.${tx.full ? '' : ' The transcript is lo
     const credit = job.source?.login ? `\n\nCredit: twitch.tv/${job.source.login}` : job.source?.channel ? `\n\nCredit: ${job.source.channel}` : '';
     const story = job.type === 'story';   // our own animation: no streamer to credit, and it belongs in Film & Animation
     const meta = {
-      snippet: { title: (cl.title || cl.hook || 'Clip').slice(0, 100), description: story ? `${cl.rule || cl.title}\n\n${cl.caption || ''}\n\nAn original Roblox-style animated story. A new world every day.\n\n${[...new Set([...tags, 'robloxstory', 'animation', 'shorts'])].map(h => '#' + h).join(' ')}`.slice(0, 4900) : `${cl.caption || ''}\n\n${tags.map(h => '#' + h).join(' ')} #Shorts${credit}`.trim().slice(0, 4900), tags: tags.slice(0, 15), categoryId: story ? '1' : '20' },
+      snippet: { title: (cl.title || cl.hook || 'Clip').slice(0, 100), description: story ? `${stories?.weeklyLink() ? `Watch every story: ${stories.weeklyLink()}\n\n` : ''}${cl.rule || cl.title}\n\n${cl.caption || ''}\n\nAn original Roblox-style animated story. A new world every day.\n\n${[...new Set([...tags, 'robloxstory', 'animation', 'shorts'])].map(h => '#' + h).join(' ')}`.slice(0, 4900) : `${cl.caption || ''}\n\n${tags.map(h => '#' + h).join(' ')} #Shorts${credit}`.trim().slice(0, 4900), tags: tags.slice(0, 15), categoryId: story ? '1' : '20' },
       status: { privacyStatus: 'public', selfDeclaredMadeForKids: false },
     };
     const init = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {

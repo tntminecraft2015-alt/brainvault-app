@@ -641,6 +641,8 @@ app.put('/store/:name', (req, res) => {
   req.on('data', d => { n += d.length; if (n > 140 * MB && !over) { over = true; bad(413, 'file too big'); req.destroy(); } }); req.on('error', e => bad(400, e.message)); f.on('error', e => bad(500, e.message));
   f.on('finish', () => { if (over) return; fs.renameSync(tmp, to); res.json({ ok: true, bytes: n }); }); req.pipe(f);
 });
+// the weekly compilation (worker/compile.js): joins the week's stories and uploads them to YouTube
+require('./compile').mountCompile(app, { secretOk, dirs, ensureSpace, callServer });
 app.post('/check-cookies', async (req, res) => {
   if (!secretOk(req.get('x-worker-secret'))) return res.status(401).json({ error: 'bad secret' });
   const text = String(req.body?.cookies || '');

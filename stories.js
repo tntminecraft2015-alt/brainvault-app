@@ -107,7 +107,7 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   }
 
   // ── from your phone ──
-  app.get('/api/clips/stories/status', (req, res) => { const c = clips(getAppData()); res.json({ pin: !!PIN, renderer: !!(RENDER_URL && RENDER_SECRET), storage: !!(WORKER_URL && WORKER_SECRET), youtube: !!c.youtube?.tok && !c.youtube?.error, data: !getAppData().__unsafeToSave, daily: daily(c), dailyState: dailyCheck(true), noCredit: !!c.noCreditAt, waiting: c.jobs.filter(j => j.type === 'story').flatMap(j => j.clips || []).filter(x => x.status === 'review').length }); });
+  app.get('/api/clips/stories/status', async (req, res) => { const c = clips(getAppData()), w = weekly(c); res.json({ weekly: { state: await weeklyCheck(true), link: w.ytId ? `https://youtu.be/${w.ytId}` : null, error: w.error, tries: w.tries, day: w.day },  pin: !!PIN, renderer: !!(RENDER_URL && RENDER_SECRET), storage: !!(WORKER_URL && WORKER_SECRET), youtube: !!c.youtube?.tok && !c.youtube?.error, data: !getAppData().__unsafeToSave, daily: daily(c), dailyState: dailyCheck(true), noCredit: !!c.noCreditAt, waiting: c.jobs.filter(j => j.type === 'story').flatMap(j => j.clips || []).filter(x => x.status === 'review').length }); });
   app.post('/api/clips/stories', needPin, (req, res) => {
     const prompt = str(req.body?.prompt, 500), c0 = clips(getAppData()); if (getAppData().__unsafeToSave) return res.status(503).json({ error: 'Mission Control can\'t reach your saved data right now, so it can\'t start a video. Check the GitHub token on Render.' });
     if (!RENDER_URL || !RENDER_SECRET) return res.status(503).json({ error: 'The video renderer isn\'t connected, so a story can\'t become a video yet. Deploy skits/modal_app.py to Modal, then set RENDER_URL and RENDER_SECRET on Render.' });
@@ -165,10 +165,71 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   });
   app.post('/api/clips/stories/:id/fail', rendererOnly, (req, res) => { const j = find(clips(getAppData()), req.params.id); if (j && j.status !== 'done') fail(j.id, req.body?.error || 'The animation failed'); res.json({ ok: true }); });
 
+  // ── one long compilation a week ──
+  // Shorts views don't count toward YouTube's watch hours; long videos do. Every Sunday after WEEK_HOUR (New York time) the stories
+  // posted in the last 13 days (the clip worker keeps files 14) that weren't in an earlier compilation are joined into one
+  // vertical video with chapters and posted publicly by the clip worker (worker/compile.js). It needs WEEK_MIN stories, so the result is
+  // a normal video (over 3 minutes), not a Short. data.clips.weekly = { day, tries, lastTry, making, ytId, error, used:[clip ids], last:[…] }.
+  const WEEK_MIN = 4, WEEK_MAX = 8, WEEK_HOUR = 12, workerOnly = (req, res, next) => same(req.get('x-worker-secret'), WORKER_SECRET) ? next() : res.status(401).json({ error: 'bad secret' });
+  const weekly = c => ({ day: null, tries: 0, lastTry: null, making: null, ytId: null, error: null, used: [], last: [], ...(c.weekly || {}) });
+  const weekday = () => new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' }).format(new Date());
+  const fileOf = u => (String(u || '').match(/\/clipfiles\/([a-f0-9]{24}\.mp4)$/) || [])[1];
+  function weekPicks(c) {
+    const used = new Set(weekly(c).used), out = [];
+    for (const j of c.jobs) if (j.type === 'story') for (const k of j.clips || []) if (k.ytId && k.postedAt && !used.has(k.id) && Date.now() - new Date(k.postedAt) < 13 * 864e5 && fileOf(k.url)) out.push({ id: k.id, file: fileOf(k.url), title: k.title || j.storyTitle || 'Story', duration: Math.round(j.duration || k.end || 60), at: k.postedAt, ytId: k.ytId });
+    return out.sort((a, b) => new Date(a.at) - new Date(b.at)).slice(0, WEEK_MAX);
+  }
+  const stamp = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  function weekMeta(picks) {
+    let t = 0; const ch = picks.map(p => { const l = `${stamp(t)} ${p.title}`; t += p.duration; return l; });
+    return { snippet: { title: `Every Story This Week · ${picks.length} Strange Towns & Worlds (Animated)`.slice(0, 100), categoryId: '1', tags: ['robloxstory', 'animation', 'story', 'compilation', 'in this town', 'in this world'],
+      description: `Every story from this week, back to back. Which one was the strangest? Tell me in the comments.\n\n${ch.join('\n')}\n\nAn original Roblox-style animated story every day. Subscribe so you don't miss tomorrow's.\n\n#robloxstory #animation #story`.slice(0, 4900) },
+      status: { privacyStatus: 'public', selfDeclaredMadeForKids: false } };
+  }
+  function weekFail(error) {
+    const w = mutate(c => { const s = weekly(c); c.weekly = { ...s, making: null, error: str(error, 300) }; return c.weekly; });
+    if (w.tries >= TRIES) push('📺 This week\'s compilation failed', str(error, 120), 'weekly');
+  }
+  // dry = only say what it would do. Returns a short reason either way.
+  async function weeklyCheck(dry = false) {
+    const d = getAppData(), c = clips(d), w = weekly(c), t = clock(), sunday = weekday() === 'Sun', picks = weekPicks(c);
+    const miss = [d.__unsafeToSave && 'saved data', !(WORKER_URL && WORKER_SECRET) && 'clip worker', !(c.youtube?.tok && !c.youtube?.error) && 'YouTube'].filter(Boolean);
+    if (miss.length) return `not set up: ${miss.join(', ')}`;
+    if (w.making) { if (Date.now() - new Date(w.lastTry) < 2 * 3600e3) return 'being made'; if (!dry) weekFail('It got stuck and was stopped.'); return 'stuck, retrying'; }
+    if (!sunday || t.hour < WEEK_HOUR) return `next on Sunday after ${WEEK_HOUR % 12 || 12} PM (${picks.length} of ${WEEK_MIN}+ stories ready)`;
+    const tries = w.day === t.day ? w.tries : 0;
+    if (w.doneDay === t.day || tries >= TRIES) return 'done this week';
+    if (picks.length < WEEK_MIN) return `waiting: ${picks.length} of ${WEEK_MIN} stories (tries again next Sunday)`;
+    const wait = tries && w.lastTry ? new Date(w.lastTry).getTime() + GAP - Date.now() : 0; if (wait > 0) return `try ${tries + 1} of ${TRIES} after ${at(Date.now() + wait)}`;
+    if (dry) return `starts at the next check-in (${picks.length} stories)`;
+    const id = `wk-${t.day}-${tries + 1}`;
+    mutate(c2 => { c2.weekly = { ...weekly(c2), day: t.day, tries: tries + 1, lastTry: now(), making: id, error: null, pending: picks.map(p => p.id) }; });
+    try {
+      const token = await ytAccess(); let list = picks;
+      for (let k = 0; k < 2; k++) {
+        const r = await fetch(`${WORKER_URL}/compile`, { method: 'POST', signal: AbortSignal.timeout(60000), headers: { 'Content-Type': 'application/json', 'x-worker-secret': WORKER_SECRET }, body: JSON.stringify({ id, files: list.map(p => p.file), meta: weekMeta(list), token }) });
+        const b = await r.json().catch(() => ({}));
+        if (r.status === 202) { mutate(c2 => { c2.weekly = { ...weekly(c2), pending: list.map(p => p.id) }; }); return `started (${list.length} stories)`; }
+        if (r.status === 410 && Array.isArray(b.missing)) { list = list.filter(p => !b.missing.includes(p.file)); if (list.length >= WEEK_MIN) continue; throw new Error(`Only ${list.length} of the week's videos are still stored, so there aren't enough for a compilation.`); }
+        throw new Error(`The clip worker answered ${r.status}${b.error ? `: ${b.error}` : ''}`);
+      }
+      throw new Error('Some videos went missing twice.');
+    } catch (e) { console.error('weekly compilation:', e.message); weekFail(e.message); return `failed: ${e.message}`; }
+  }
+  app.post('/api/clips/stories/weekly/done', workerOnly, (req, res) => {
+    const b = req.body || {}; if (!/^[\w-]{11}$/.test(b.ytId || '')) return res.status(400).json({ error: 'bad video id' });
+    const w = mutate(c => { const s = weekly(c); if (s.making !== b.id) return null; c.weekly = { ...s, making: null, error: null, ytId: b.ytId, doneDay: s.day, used: [...s.used, ...(s.pending || [])].slice(-200), last: [{ day: s.day, ytId: b.ytId, count: (s.pending || []).length }, ...s.last].slice(0, 20), pending: [] }; return c.weekly; });
+    if (!w) return res.status(409).json({ error: 'not the compilation being made' });
+    push('📺 This week\'s compilation is up', `${w.last[0].count} stories in one video. Tap to see it.`, 'weekly'); res.json({ ok: true });
+  });
+  app.post('/api/clips/stories/weekly/fail', workerOnly, (req, res) => { if (weekly(clips(getAppData())).making !== req.body?.id) return res.status(409).json({ error: 'not the compilation being made' }); weekFail(req.body?.error || 'The compilation failed'); res.json({ ok: true }); });
+  let weeklyRunning = false;
+  const weeklyTick = () => { if (weeklyRunning) return; weeklyRunning = true; weeklyCheck().catch(e => console.error('weekly compilation:', e.message)).finally(() => { weeklyRunning = false; }); };
+
   // a restart loses the work in progress: say so instead of showing a bar that never moves
   setInterval(() => { const t = Date.now(); for (const j of clips(getAppData()).jobs) if (j.type === 'story') { const age = t - new Date(j.renderAt && j.status === 'rendering' ? j.renderAt : j.updatedAt); if ((j.status === 'writing' && age > 12 * 60e3) || (j.status === 'rendering' && age > 50 * 60e3)) fail(j.id, 'This one got stuck and was stopped. Tap Try again.'); }
     if (clips(getAppData()).jobs.some(j => j.story && j.status === 'failed' && t - new Date(j.updatedAt) > 3 * 86400e3)) mutate(c => { for (const j of c.jobs) if (j.story && j.status === 'failed' && t - new Date(j.updatedAt) > 3 * 86400e3) delete j.story; });
-    dailyCheck(); }, 60e3).unref();
-  return { live: id => live.get(id), dailyCheck, useYoutube: fn => { ytAccess = fn; } };
+    dailyCheck(); weeklyTick(); }, 60e3).unref();
+  return { live: id => live.get(id), dailyCheck, weeklyCheck, weeklyLink: () => { const w = weekly(clips(getAppData())); return w.ytId ? `https://youtu.be/${w.ytId}` : null; }, useYoutube: fn => { ytAccess = fn; } };
 }
 module.exports = { mountStories, needPin };
