@@ -106,6 +106,7 @@ It's a green screen. The green screen is just a football field.`,
   },
 };
 // the scripts the owner has on the shelf double as examples: two different ones each time, so the writer never settles into one voice
+const SHELF = ['kicker', 'hole', 'dmv', 'table', 'awake', 'coach', 'grandma', 'spicy', 'group', 'host', 'line', 'truth', 'goose'];   // the order they are made in: the kicker first, because later ones joke about him
 const READY = { nfl: ['dmv', 'table', 'coach', 'group', 'host', 'grandma', 'truth', 'goose', 'kicker'], explain: ['hole', 'spicy', 'awake', 'line'] };
 const ready = key => { try { return Object.values(READY).flat().includes(key) ? JSON.parse(fs.readFileSync(path.join(__dirname, 'ready', `${key}.json`), 'utf8')) : null; } catch { return null; } };
 const examples = k => { const l = [...READY[k]].sort(() => Math.random() - 0.5).map(ready).filter(Boolean).slice(0, 2).map(s => `TITLE: ${s.title}\nSTORY:\n${s.lines.map(x => (x.by === 'narrator' ? '' : `${x.by}: `) + x.say).join('\n')}`); return l.length ? l.join('\n\n') : KIND[k].example; };
@@ -234,4 +235,4 @@ const show = k => ({
     throw new Error(`No script passed the fact check: ${r.problems.join('; ').slice(0, 200)}`);
   },
 });
-module.exports = { nfl: show('nfl'), explain: show('explain'), graphics, ready, readyList: () => Object.entries(READY).flatMap(([format, l]) => l.map(key => ({ key, format, title: ready(key)?.title }))).filter(x => x.title) };
+module.exports = { nfl: show('nfl'), explain: show('explain'), graphics, ready, readyList: () => SHELF.map(key => ({ key, format: READY.nfl.includes(key) ? 'nfl' : 'explain', title: ready(key)?.title })).filter(x => x.title) };

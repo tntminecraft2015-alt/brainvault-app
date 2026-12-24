@@ -16,7 +16,8 @@ import tempfile
 import modal
 
 HERE = pathlib.Path(__file__).parent
-PIECES = 12  # machines drawing at once
+PIECES = 20  # machines drawing at once
+VERSION = 2  # Mission Control only sends NFL videos, explainers and the ready-made ones to version 2 or newer
 MODELS = (
     "const tf=require('@huggingface/transformers');tf.env.cacheDir='/deps/models';"
     "require('kokoro-js').KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'cpu'})"
@@ -66,7 +67,7 @@ def tell(callback, what, body):
         print("could not report", what, e)
 
 
-@app.function(cpu=4, memory=6144, timeout=1800, max_containers=PIECES, retries=1, secrets=[secret])
+@app.function(cpu=4, memory=6144, timeout=2700, max_containers=PIECES, retries=1, secrets=[secret])
 def draw(job):
     tl, a, b = job
     with tempfile.TemporaryDirectory() as d:
@@ -106,6 +107,8 @@ def start(item: dict):
 
     if not hmac.compare_digest(str(item.get("secret", "")), os.environ["RENDER_SECRET"]):
         raise HTTPException(status_code=401, detail="bad secret")
+    if item.get("ping"):
+        return {"ok": True, "version": VERSION}
     callback = str(item.get("callback", ""))
     if not callback.startswith("https://") or not isinstance(item.get("story"), dict):
         raise HTTPException(status_code=400, detail="bad job")
