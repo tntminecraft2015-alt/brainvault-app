@@ -60,7 +60,7 @@ const copied = (text, tone) => KIND[tone].reused.filter(w => new RegExp('\\b' + 
 const writeSys = tone => `You write viral one-minute animated stories. Every video invents a NEW little world built on one big visual idea: everybody is born with some thing on their head, and that thing decides how they live. They are narrated by the hero, Theo, a kid in a yellow hoodie and a little captain's hat, and acted by blocky 3D game characters in a bright little town. Viewers are teens.
 
 SHAPE
-1. "In this world, everyone is born with" or "In this world, everyone" + the big idea, 12 words or fewer, said as a plain fact.
+1. The hook: the big idea, 12 words or fewer. Open whatever way grabs hardest: a plain fact, a problem already happening, a confession, a line somebody says. "In this world" is allowed but never required. The viewer must understand what is on everyone's head by the second sentence.
 2. How it works, in three to five very short sentences: what the different kinds or states mean, with one tiny joke about someone it went wrong for. Remember that someone for the ending.
 ${KIND[tone].shape}
 
@@ -77,7 +77,7 @@ ONLY THESE PLACES CAN BE SHOWN: the town square with shops, the stone monument w
 
 Completely original: not the plot of a known video, film, book or game. No chess. No real people or brands. Cartoon danger only: no blood, weapons, abuse, self-harm, or dangerous things a kid could copy. Love stays at holding hands.
 
-AN EXAMPLE of this kind, for rhythm and quality only. Yours must share nothing with it: not the thing on their heads, the law, the names, the jokes, any sentence or the ending:
+AN EXAMPLE of this kind, for rhythm and quality only. Yours must share nothing with it: not the opening line, the thing on their heads, the law, the names, the jokes, any sentence or the ending:
 ${KIND[tone].example}`;
 
 const writePrompt = ({ topic, avoid, learned, tone }) => `${learned?.notes?.length ? `WHAT THE NUMBERS SAY SO FAR (use these when they fit, the rules above win)\n${learned.notes.map(n => `- ${n}`).join('\n')}\n\n` : ''}${learned?.best?.script ? `OUR BEST VIDEO SO FAR, for its rhythm only: how short the lines are, how fast it escalates, how the last line turns. Do not reuse its rule, threat, jokes, numbers or ending.\n<best>\n${learned.best.script}\n</best>\n\n` : ''}${topic ? `Direction from the channel owner: ${topic}\n` : ''}${avoid.length ? `Already made. Yours needs a different thing on their heads, a different law and a different kind of ending:\n${avoid.slice(-20).map(a => `- ${a}`).join('\n')}\n` : ''}Kind of story: ${KIND[tone].what}
@@ -142,7 +142,7 @@ function parseStory(text) {
   const wf = get('WORLD').split('|').map(x => x.trim()), kind = pick(wf[0], HEAD, 'star'), law = get('LAW').replace(/["“”.*]/g, '').trim(), lw = wc(law), world = { top: { kind, color: hex(wf[1], '#ffd23e'), st: NUMBERED[kind] ? String(NUMBERED[kind][0]) : '' }, ground: pick(wf[2], GROUND, 'tiles'), a: hex(wf[3], '#f2e6cf'), b: hex(wf[4], '#7fb7a6'), law: lw.length > 2 ? [lw.slice(0, lw.length >> 1).join(' '), lw.slice(lw.length >> 1).join(' ')] : [law || 'stay inside'], theo: state(get('THEO')) };
   const ids = new Set([...cast.map(c => c.id), ...STOCK.map(c => c.id)]), lines = body.split('\n').map(l => l.replace(/^[-*\d.\s]+(?=[A-Za-z"“])/, '').trim()).filter(Boolean).map(l => { const m = l.match(/^([a-z0-9]+)\s*:\s*(.+)$/i), by = m && ids.has(m[1].toLowerCase()) ? m[1].toLowerCase() : 'narrator'; return { by, say: (by === 'narrator' ? l.replace(/^theo\s*:\s*/i, '') : m[2]).replace(/[“”"*]/g, '').replace(/[—–]/g, ', ').replace(/\s+,/g, ',').trim() }; }).filter(l => /\w/.test(l.say));
   const all = lines.map(l => l.say).join(' '), n = wc(all).length;
-  if (!/^in this world\b/i.test(all)) p.push('the story must start with "In this world,"'); if (!HEAD.includes((wf[0] || '').toLowerCase())) p.push(`the thing on their heads must be one of: ${HEAD.join(', ')}`); if (!law) p.push('no LAW line'); if (lines[0] && wc(lines[0].say).length > 14) p.push('the first sentence is too long (12 words at most)');
+  if (!HEAD.includes((wf[0] || '').toLowerCase())) p.push(`the thing on their heads must be one of: ${HEAD.join(', ')}`); if (!law) p.push('no LAW line'); if (lines[0] && wc(lines[0].say).length > 14) p.push('the first sentence is too long (12 words at most)');
   if (n < 205 || n > 290) p.push(`${n} words (want 230 to 265)`); if (lines.length < 28) p.push('put one sentence on each line'); const bad = all.match(BANNED); if (bad) p.push(`not allowed: "${bad[0]}"`); if (!get('TITLE')) p.push('no title');
   return { story: { title: get('TITLE').slice(0, 90), caption: get('CAPTION').slice(0, 180), hashtags: get('TAGS').split(/[,\s]+/).map(t => t.replace(/\W/g, '')).filter(Boolean).slice(0, 4), fact: get('FACT'), cast, lines, world }, words: n, problems: p };
 }
