@@ -1,6 +1,7 @@
 // ── STORY SOUND ── narration, character voices, knocks, effects and a music bed, all generated here (nothing to license).
 // Returns the timeline (when every line, shot, word and knock happens) and the finished stereo mix.
 const fs = require('fs'), path = require('path');
+const { bed, bedFor } = require('./story-music');
 const SR = 24000, FPS = 30;
 const CAST = { narrator: { voice: 'am_puck', speed: 1.24, pitch: 1.25, keep: 1 }, fake: { voice: 'am_michael', speed: 0.94, pitch: 0.97, room: 0.5, muffle: 1 }, monster: { voice: 'am_onyx', speed: 1.02, pitch: 0.8, room: 0.45 } };
 const rand = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647 * 2 - 1;
@@ -43,14 +44,6 @@ function music(dur, tense, stops) {
   return [L, Rr];
 }
 
-// music for new worlds: drama = piano over warm chords, funny = plucky and bouncy. It builds, drops when they are caught, and opens up at the end
-function songFor(tone, dur, caught, win) {
-  const L = new Float32Array(dur * SR | 0), Q = new Float32Array(L.length), funny = tone === 'funny', beat = funny ? 0.46 : 0.62, bar = beat * 4, hz = n => 440 * 2 ** ((n - 69) / 12), prog = funny ? [[60, 64, 67], [57, 60, 64], [65, 69, 72], [67, 71, 74]] : [[57, 60, 64], [53, 57, 60], [60, 64, 67], [55, 59, 62]];
-  const note = (t0, n, g, len, pan, kind) => { const f = hz(n), o = t0 * SR | 0, N = len * SR | 0; for (let i = 0; i < N && o + i < L.length; i++) { const t = i / SR, v = kind === 'pad' ? (sin(f, t) + 0.5 * sin(f * 1.004, t) + 0.25 * sin(f * 2, t)) * Math.min(1, t / 0.5) * Math.min(1, (len - t) / 0.5) : kind === 'pluck' ? (sin(f, t) + 0.5 * sin(f * 2, t) * Math.exp(-t * 9) + 0.2 * sin(f * 3, t) * Math.exp(-t * 16)) * Math.exp(-t * 8) * Math.min(1, t * 400) : (sin(f, t) + 0.45 * sin(f * 2.001, t) * Math.exp(-t * 3) + 0.2 * sin(f * 3.003, t) * Math.exp(-t * 6)) * Math.exp(-t * 2.4) * Math.min(1, t * 250); L[o + i] += v * g * (1 - pan) * 2; Q[o + i] += v * g * pan * 2; } };
-  for (let b = 0, t = 0; t < dur; b++, t += bar) { const ch = prog[b % 4], low = t >= caught && t < win, big = t >= win, k = low ? 0.5 : big ? 1.35 : 1; for (const n of ch) note(t, n - 12 + (low ? -12 : 0), 0.026 * (funny ? 0.6 : 1) * (low ? 1.6 : 1), bar + 0.4, 0.5, 'pad'); if (low) { for (let i = 0; i < 4; i++) note(t + i * beat, ch[0] - 24, 0.16, 0.5, 0.5, 'pluck'); continue; } const pat = funny ? [0, 2, 1, 2, 0, 2, 1, 2] : [0, 1, 2, 1, 3, 2, 1, 2]; pat.forEach((p, i) => note(t + i * beat / 2, (p === 3 ? ch[0] + 12 : ch[p]) + (funny && i % 2 ? 12 : 0) + (big && i % 4 === 0 ? 12 : 0), 0.052 * k * (i ? 0.8 : 1), funny ? 0.5 : 1.8, 0.5 + 0.22 * (i % 2 ? 1 : -1), funny ? 'pluck' : 'piano')); note(t, ch[0] - 24, 0.09 * k, 0.9, 0.5, 'pluck'); if (funny || big) note(t + beat * 2, ch[0] - 17, 0.07 * k, 0.6, 0.5, 'pluck'); }
-  return [L, Q];
-}
-
 async function align(asr, a, words) {   // when each word is really spoken; falls back to an estimate when the recognizer disagrees
   const dur = a.length / SR, w = words.map(x => 1.4 + x.replace(/\W/g, '').length + (/[.!?]$/.test(x) ? 3 : /[,;]$/.test(x) ? 1.6 : 0)), tot = w.reduce((p, c) => p + c, 0); let t = 0; const est = words.map((x, i) => { const s = t; t += dur * w[i] / tot; return [s, t]; });
   try { const n = a.length * 16000 / SR | 0, b = new Float32Array(n); for (let i = 0; i < n; i++) b[i] = a[i * SR / 16000 | 0]; const r = await asr(b, { return_timestamps: 'word' }), c = r.chunks.filter(x => /\w/.test(x.text)); if (c.length === words.length) return c.map((x, i) => [Math.min(dur, x.timestamp[0]), Math.min(dur, c[i + 1]?.timestamp[0] ?? dur)]); } catch {} return est;
@@ -64,7 +57,7 @@ SFX.sparkle = () => synth(0.9, t => [0, 0.07, 0.14, 0.21].reduce((v, o, i) => t 
 SFX.crash = () => room(synth(0.9, t => (R() * 0.9 * Math.exp(-t * 7) + sin(140, t) * 0.6 * Math.exp(-t * 14) + sin(620, t) * 0.3 * Math.exp(-t * 9))), 0.5, 0.9, 5000);
 SFX.tap = () => { const a = new Float32Array(SR * 0.5 | 0); for (const o of [0, 0.14, 0.28]) for (let i = 0; i < SR * 0.08; i++) a[(o * SR | 0) + i] += (sin(820, i / SR) * 0.6 + R() * 0.3) * Math.exp(-i / SR * 90); return a; };
 SFX.pop = () => synth(0.16, t => sin(380 + 2400 * t, t) * Math.exp(-t * 24) * 0.55);
-const castVoice = (story, by) => CAST[by] || (v => v ? (v.creature ? { voice: v.voice, speed: 1.02, pitch: 0.82, room: 0.45 } : { voice: v.voice, speed: 1.12 }) : CAST.narrator)(story.voices?.[by]);
+const castVoice = (story, by) => story.voices?.[by]?.own || CAST[by] || (v => v ? (v.creature ? { voice: v.voice, speed: 1.02, pitch: 0.82, room: 0.45 } : { voice: v.voice, speed: 1.12 }) : CAST.narrator)(story.voices?.[by]);
 
 async function makeAudio(story, dep, deps) {
   const tf = dep('@huggingface/transformers'); tf.env.cacheDir = path.join(deps, 'models'); const { KokoroTTS } = dep('kokoro-js');
@@ -79,7 +72,7 @@ async function makeAudio(story, dep, deps) {
       const c = castVoice(story, ln.by), raw = (await tts.generate(ln.say, { voice: c.voice, speed: (ln.speed || c.speed) / (c.keep ? c.pitch : 1) })).audio; let s = 0, e = raw.length - 1; while (s < e && Math.abs(raw[s]) < 0.0015) s++; while (e > s && Math.abs(raw[e]) < 0.006) e--;
       let a = raw.slice(Math.max(0, s - 2200), Math.min(raw.length, e + 1500)); const ws = ln.say.split(/\s+/), al = await align(asr, a, ws), k = c.pitch || 1; if (k !== 1) a = pitch(a, k);
       let top = 0.01; for (const v of a) top = Math.max(top, Math.abs(v)); a = a.map(v => v / top * 0.82); const d = a.length / SR; if (c.muffle) a = lowpass(a, 1500).map(v => v * 1.5); if (c.room) a = room(a, c.room);
-      put(t, a, ln.by === 'narrator' ? 1 : 0.95); say = al.map(([x, y], i) => [t + x / k, t + y / k, ws[i]]); words.push(...say.map(([x, y, w], i) => ({ s: +x.toFixed(3), e: +y.toFixed(3), w, by: ln.by, hot: (ln.accent || []).some(z => w.replace(/\W/g, '') === z), last: i === say.length - 1 }))); t += d;
+      if (!story.mute) put(t, a, ln.by === 'narrator' ? 1 : 0.95); say = al.map(([x, y], i) => [t + x / k, t + y / k, ws[i]]); words.push(...say.map(([x, y, w], i) => ({ s: +x.toFixed(3), e: +y.toFixed(3), w, by: ln.by, hot: (ln.accent || []).some(z => w.replace(/\W/g, '') === z), last: i === say.length - 1 }))); t += d;
     } else { if (ln.knocks) stops.push([t - 0.1, t + ln.hold]); if (ln.knocks) knock(ln.knocks[0], t); t += ln.hold; }
     if (ln.say && ln.knocks) { const p = KNOCKS[ln.knocks[0]]; knock(ln.knocks[0], t - 0.02); t += p.at.at(-1) + (ln.by === 'narrator' ? 0.16 : 0); }
     for (const [n, w] of ln.sfx || []) put(say[w][0], SFX[n](), 0.8); if (ln.hit) put(say.at(-1)[0], SFX.hit(), 0.8);
@@ -88,7 +81,7 @@ async function makeAudio(story, dep, deps) {
     ln.shots.forEach((s, i) => { const a = Math.round(starts[i] * FPS) / FPS, b = i + 1 < starts.length ? Math.round(starts[i + 1] * FPS) / FPS : t; shots.push({ ...s, t0: a, t1: b, line: li }); if (s.place !== shots.at(-2)?.place) put(Math.max(0, a - 0.14), SFX.whoosh(), 0.28); if (s.mood === 'red' && !s.quiet && shots.at(-2)?.mood !== 'red') put(a, SFX.hit(), 0.6); for (const [o, , bad] of s.pops || []) put(a + o, bad ? SFX.hit() : SFX.step(), bad ? 0.75 : 0.6); if (s.snd && SFX[s.snd]) put(a + 0.05, SFX[s.snd](), 0.6); if ((s.who || []).some(o => o.do === 'drop')) put(a + 0.4, SFX.thud(), 0.8); if ((s.fx || []).includes('beams') && !(shots.at(-2)?.fx || []).includes('beams')) { for (let z = 0; z < 3; z++) put(a + z * 0.16, SFX.click(), 0.9); put(a, SFX.hit(), 0.5); } });
   }
   const dur = t, tA = shots.find(s => s.clock)?.t0 ?? dur * 0.4, tB = shots.filter(s => s.mood === 'black').at(-1)?.t1 ?? dur * 0.8, tense = x => x > tA && x < tB ? Math.min(1, (x - tA) / 8) : 0;
-  const caught = shots.find(s => (s.fx || []).includes('beams'))?.t0 ?? dur * 0.6, [L, Rr] = story.world && story.tone !== 'creepy' ? songFor(story.tone, dur, caught, Math.max(caught + 4, dur * 0.84)) : music(dur, story.world ? x => x > caught - 6 ? Math.min(1, (x - caught + 6) / 8) * (x < dur * 0.88 ? 1 : 0) : 0 : tense, stops), N = dur * SR | 0, duck = new Float32Array(N).fill(1); for (const w of words) for (let i = Math.max(0, (w.s - 0.05) * SR | 0); i < Math.min(N, (w.e + 0.1) * SR); i++) duck[i] = 0.62;
+  const caught = shots.find(s => (s.fx || []).includes('beams'))?.t0 ?? dur * 0.6, lastSay = words.length ? words[words.map(w => !!w.last).lastIndexOf(true, words.length - 2) + 1].s : dur, kind = bedFor(story), [L, Rr] = kind ? bed(kind, dur, { drops: [[Math.max(0, lastSay - 0.42), lastSay]] }) : music(dur, story.world ? x => x > caught - 6 ? Math.min(1, (x - caught + 6) / 8) * (x < dur * 0.88 ? 1 : 0) : 0 : tense, stops), N = dur * SR | 0, duck = new Float32Array(N).fill(1); for (const w of words) for (let i = Math.max(0, (w.s - 0.05) * SR | 0); i < Math.min(N, (w.e + 0.1) * SR); i++) duck[i] = 0.62;
   for (let i = 1; i < N; i++) duck[i] = duck[i - 1] + (duck[i] - duck[i - 1]) * 0.0008; for (let i = 0; i < N; i++) { L[i] *= duck[i]; Rr[i] *= duck[i]; }
   for (const [at, a, g, pan] of items) { const o = at * SR | 0; for (let i = 0; i < a.length && o + i < N; i++) if (o + i >= 0) { L[o + i] += a[i] * g * Math.min(1, 2 * (1 - pan)); Rr[o + i] += a[i] * g * Math.min(1, 2 * pan); } }
   return { timeline: { fps: FPS, clock: story.clock, duration: dur, shots, words, knocks, cast: story.cast || [], world: story.world || null, names: story.names || [], cta: story.cta !== false, creatures: Object.keys(story.voices || {}).filter(k => story.voices[k].creature) }, L: L.map(Math.tanh), R: Rr.map(Math.tanh) };

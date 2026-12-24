@@ -2060,7 +2060,7 @@ const coach = require('./football')(app, { getApiKey, makeClient, runChatTurn, g
 // ── CLIP STUDIO (Clips tab: trending streamer videos → clip worker → review + post) ──
 app.get('/api/credit', (req, res) => { const c = getAppData().apiCredit || {}; res.json({ out: !!c.out, since: c.since || null }); });
 const { mountStories } = require('./stories');
-const storyJobs = mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled: PUSH_ENABLED });
+const storyJobs = mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled: PUSH_ENABLED, research: brain.research, nflFacts: coach.comedyFacts });
 require('./clipper')(app, { getApiKey, makeClient, getAppData, saveAppData, webpush, pushEnabled: PUSH_ENABLED, storyLive: storyJobs.live, stories: storyJobs });
 
 // All daily/weekly learning jobs; each runs at most once per day (or week), so calling

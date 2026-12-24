@@ -558,7 +558,21 @@ module.exports = function mountFootball(app, { getApiKey, makeClient, runChatTur
     }
   });
 
-  return { runCoachJobs };
+  // What the NFL comedy videos may joke about: this week's results with the leading players, the standings and the headlines
+  async function comedyFacts() {
+    const [sb, st, nw] = await Promise.allSettled([getScoreboard(), getStandings(), getNews(12)]), out = [`TODAY: ${today()}`];
+    if (sb.status === 'fulfilled') {
+      let games = sb.value.games, done = games.filter(g => g.state === 'post'); if (done.length < 3 && sb.value.week > 1) { const b = await getScoreboard(sb.value.week - 1).catch(() => null); done = [...done, ...(b?.games || []).filter(g => g.state === 'post')]; }
+      const margin = g => Math.abs(g.home.score - g.away.score), pickd = [...new Set([...done].sort((a, b) => margin(a) - margin(b)).slice(0, 3).concat([...done].sort((a, b) => margin(b) - margin(a)).slice(0, 2)))];
+      const full = await Promise.allSettled(pickd.map(g => getGame(g.id)));
+      out.push(`FINISHED GAMES (${sb.value.season} season):`, ...done.map(g => `- ${g.away.name} ${g.away.score}, ${g.home.name} ${g.home.score} (${g.detail}, ${String(g.date).slice(0, 10)})`));
+      for (const f of full) if (f.status === 'fulfilled') { const g = f.value; out.push(`GAME IN DETAIL: ${g.away.name} ${g.away.score} (by quarter ${g.away.lines.join(', ')}), ${g.home.name} ${g.home.score} (by quarter ${g.home.lines.join(', ')})`, ...g.stats.map(s => `  ${s.label}: ${g.away.abbr} ${s.away}, ${g.home.abbr} ${s.home}`), ...g.players.slice(0, 14).map(p => `  ${p.name} (${p.team}): ${p.line}`)); }
+    }
+    if (st.status === 'fulfilled') out.push('STANDINGS:', ...st.value.divisions.map(d => `- ${d.division}: ${d.teams.map(t => `${t.abbr} ${t.record}${t.streak ? ` (${t.streak})` : ''}`).join(', ')}`));
+    if (nw.status === 'fulfilled') out.push('HEADLINES:', ...nw.value.map(a => `- ${a.headline}. ${a.description}`));
+    return out.length > 1 ? out.join('\n') : '';
+  }
+  return { runCoachJobs, comedyFacts };
 };
 module.exports.evaluateTrade = evaluateTrade;
 module.exports.findPlayer = findPlayer;

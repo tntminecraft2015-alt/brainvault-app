@@ -45,7 +45,7 @@ function mountLearn({ getAppData, saveAppData, ask, ytAccess }) {
   async function notes(videos, niche) {
     const c = clips(getAppData()), seen = rank(videos); if (!seen.length && !niche.length) return [];
     const line = v => `- "${v.title}"${v.tone ? ` | ${v.tone}` : ''} | ${v.views} views (${verdict(v)}) | ${v.len}s long${v.watch ? `, watched ${v.watch}s on average (${v.pct}%)` : ''} | ${v.likes} likes${v.subs != null ? `, ${v.subs} new subscribers` : ''} | ${Math.round((Date.now() - new Date(v.at)) / HOUR)}h old`;
-    const text = (await ask({ model: 'claude-haiku-5-5', effort: 'low', system: `You study results for a channel of one-minute animated "In this world, everyone is born with..." Shorts (older ones began "In this town...") and write notes for the person who writes the next story.
+    const text = (await ask({ model: 'claude-haiku-5-5', effort: 'low', system: `You study results for a channel of one-minute blocky 3D animated Shorts (story worlds, "In this town..." stories, NFL comedy and explainers) and write notes for the person who writes the next story.
 - Only say what the numbers support. A video marked "barely shown" says nothing about quality: never call it a failure or draw a lesson from it.
 - With only one or two widely shown videos you are describing what those had, not a proven rule. Word it that way.
 - From other channels take only patterns: kinds of rules, title wording, length. Never suggest copying a rule, plot or title.
@@ -73,8 +73,8 @@ Write 3 to 7 notes, one per line, each starting with "- ", under 25 words, concr
   // format = 'town' or 'world': the best video shown to the writer is one of the same format ("In this town" titles are town, the rest world)
   async function forWriter(format) {
     const l = get(); if (!l.at || Date.now() - new Date(l.at) > HOUR) await refresh().catch(e => console.error('story learning skipped:', e.message));
-    const c = clips(getAppData()), now = c.learn || {}, same = (now.videos || []).filter(v => !format || (/^in this town\b/i.test(v.title) ? 'town' : 'world') === format), best = rank(same)[0] || (format === 'world' ? { title: 'Two Percent', id: 'vuKyHJ7Vxhc' } : { title: 'In This Town, Everybody Knocks Twice', id: 'jpbdyqFzn-M' });
-    return { notes: now.notes || [], best: { title: best.title, script: scriptOf(c, best.title, best.id) }, past: (now.videos || []).map(v => v.title) };
+    const c = clips(getAppData()), now = c.learn || {}, same = (now.videos || []).filter(v => !format || (jobOf(v.id)?.format || (/^in this town\b/i.test(v.title) ? 'town' : 'world')) === format), best = rank(same)[0] || (['nfl', 'explain'].includes(format) ? null : format === 'world' ? { title: 'Two Percent', id: 'vuKyHJ7Vxhc' } : { title: 'In This Town, Everybody Knocks Twice', id: 'jpbdyqFzn-M' });
+    return { notes: now.notes || [], best: best && { title: best.title, script: scriptOf(c, best.title, best.id) }, past: (now.videos || []).map(v => v.title) };
   }
   /** The kind of story people watch most, or null until every kind has 3 videos that were really shown. */
   function bestTone(kinds) {
