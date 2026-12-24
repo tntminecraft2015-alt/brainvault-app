@@ -6,14 +6,17 @@
 // How one is made: 1. collect facts (live NFL data, or a web search)  2. three drafts and a polish  3. every claim is checked against the facts
 // 4. a director turns each few words into a shot. Same cheap model and the same stage as the other stories.
 // Real players may be talked about (what they did on the field, from the facts). They never appear, speak or get made-up quotes.
+const fs = require('fs'), path = require('path');
 const { parseShot, stage, cut, SPOTS, STOCK, STOCK_VOICE, VOICES, HAIR, CAMS, MOODS, FACES, SND } = require('./story-auto');
 const WRITER = { model: 'claude-haiku-5-5', effort: 'medium' }, LIGHT = { model: 'claude-haiku-5-5', effort: 'low' };
-const HATS = ['none', 'helmet', 'headset', 'cap', 'beanie', 'tophat', 'chef', 'police', 'refcap', 'santa', 'bear', 'dolphin', 'bird', 'cat', 'halo', 'miner', 'plane'], HOLD = ['baby', 'letter', 'ball', 'cup', 'cone', 'mic', 'phone', 'bag', 'pizza', 'mug'], OBJ = ['football', 'trophy', 'globe', 'browncube', 'bills', 'turkey', 'cheese', 'shredder', 'goose', 'recliner', 'grill', 'bus', 'coffee', 'tvcam', 'bed', 'bathtub', 'umbrella', 'tv', 'table', 'chair', 'box', 'cake', 'fridge', 'dog', 'cat', 'trashcan'];
+const HATS = ['none', 'helmet', 'headset', 'cap', 'beanie', 'tophat', 'chef', 'police', 'refcap', 'santa', 'bear', 'dolphin', 'bird', 'cat', 'halo', 'miner', 'plane'], HOLD = ['baby', 'letter', 'ball', 'cup', 'cone', 'mic', 'phone', 'bag', 'pizza', 'mug'], OBJ = ['football', 'trophy', 'globe', 'browncube', 'bills', 'turkey', 'cheese', 'shredder', 'goose', 'recliner', 'grill', 'bus', 'coffee', 'tvcam', 'foldtable', 'broken', 'van', 'ticket', 'pepper', 'milk', 'bed', 'bathtub', 'umbrella', 'tv', 'table', 'chair', 'box', 'cake', 'fridge', 'dog', 'cat', 'trashcan'];
 const DO = ['idle', 'walk', 'run', 'wave', 'salute', 'shock', 'sit', 'freeze', 'think', 'shrug', 'point', 'hide', 'cheer', 'fall', 'sleep', 'reach', 'hug', 'kneel', 'jump', 'drop'];
-const BANNED = /\b(suicide|kill(?:s|ed)? (?:my|your|him|her|them)sel(?:f|ves)|sexy?|boner|penis|porn|cocaine|meth|heroin|weed|drunk|f+u+c+k\w*|shit\w*|bitch\w*|retard\w*)\b/i;
+const BANNED = /\b(suicide|kill(?:s|ed)? (?:my|your|him|her|them)sel(?:f|ves)|sexy?|boner|penis|porn|cocaine|meth|heroin|weed|retard\w*|fagg?\w*|n[i1]gg\w*|cunt\w*|tranny)\b/i;   // swearing is allowed (see SWEARING). Slurs, porn and self-harm are not
 const wc = s => s.split(/\s+/).filter(Boolean), pick = (v, l, d) => l.includes(String(v || '').toLowerCase().trim()) ? String(v).toLowerCase().trim() : d, hex = (v, d) => (String(v || '').match(/#[0-9a-f]{6}\b/i) || [d])[0];
 
 const COMEDY = `HOW THIS IS FUNNY (from studying the ones with the most likes)
+- FLUENT FOOTBALL (or fluent whatever world it is). The jokes must hold up for somebody who knows it: a window at the DMV is "their base defense", a goose "bites" on the play fake, a dad ices the teacher. Use the real term, exactly right, for the wrong thing.
+- A loss needs a mechanism. They lose for a stupid reason that makes perfect sense.
 - ONE absurd premise, clear in the first line. Then everybody treats it as completely normal. Nobody ever says it is crazy, funny or awkward.
 - Apply the rules of one world to the wrong world, with exact wording: a penalty call at a dinner table, an office boss inside a brain. The straighter the wording, the funnier.
 - Every line has a CONSEQUENCE you can see. Not "he got in trouble": where is he standing now? Then leave it there. People who are sent outside stay outside, and we cut back to them.
@@ -26,7 +29,7 @@ NEVER: puns that explain themselves, "little did he know", "plot twist", random 
 BEFORE YOU SEND IT: find the two weakest lines. Cut them or make them specific. If a line has neither a joke nor a setup, it goes.`;
 const KIND = {
   nfl: {
-    tone: 'nfl', music: 'none', spots: ['stadium', 'dinner', 'outside', 'livingroom', 'studio'], tags: ['nfl', 'football', 'nflmemes'], cta: '',
+    tone: 'nfl', music: 'none', spots: ['stadium', 'dinner', 'outside', 'livingroom', 'studio', 'dmv', 'circle', 'lot', 'classroom', 'field'], tags: ['nfl', 'football', 'nflmemes'], cta: '',
     sys: `You write one-minute animated comedy about the NFL, acted by blocky 3D game characters. Viewers know football.
 
 PICK ONE SHAPE
@@ -63,7 +66,7 @@ But it's November. And he's a goose.
 He signs with Miami.`,
   },
   explain: {
-    tone: 'explain', music: 'none', spots: ['hq', 'livingroom', 'outside', 'stadium', 'dinner', 'field', 'bedroom', 'classroom', 'studio'], tags: ['explained', 'didyouknow', 'science'], cta: '',
+    tone: 'explain', music: 'none', spots: ['hq', 'livingroom', 'outside', 'stadium', 'dinner', 'field', 'bedroom', 'classroom', 'studio', 'space', 'dmv'], tags: ['explained', 'didyouknow', 'science'], cta: '',
     sys: `You write animated explainers for short video, acted by blocky 3D game characters. The viewer must finish it able to explain the thing to a friend. That is the whole job. Dry humour is welcome in the picture and in a few words, never instead of the explanation.
 Theo, a kid in a yellow hoodie, is who it happens to. It is told to "you".
 
@@ -102,16 +105,21 @@ Now the line looks like it's under his feet.
 It's a green screen. The green screen is just a football field.`,
   },
 };
+// the scripts the owner has on the shelf double as examples: two different ones each time, so the writer never settles into one voice
+const READY = { nfl: ['dmv', 'table', 'coach', 'group', 'host', 'grandma', 'truth', 'goose', 'kicker'], explain: ['hole', 'spicy', 'awake', 'line'] };
+const ready = key => { try { return Object.values(READY).flat().includes(key) ? JSON.parse(fs.readFileSync(path.join(__dirname, 'ready', `${key}.json`), 'utf8')) : null; } catch { return null; } };
+const examples = k => { const l = [...READY[k]].sort(() => Math.random() - 0.5).map(ready).filter(Boolean).slice(0, 2).map(s => `TITLE: ${s.title}\nSTORY:\n${s.lines.map(x => (x.by === 'narrator' ? '' : `${x.by}: `) + x.say).join('\n')}`); return l.length ? l.join('\n\n') : KIND[k].example; };
 const FORMAT = k => `STYLE
 - Sentences of 2 to 10 words. Write numbers the way they are spoken ("twenty-eight to three").
 - ${k === 'explain' ? '170 to 230' : '110 to 160'} spoken words in total. Count them. Shorter is better than padded.
 ${k === 'explain' ? '- The narrator explains. Other characters get zero to three short lines.' : '- Four to nine short lines are spoken by other characters. Dialogue carries the jokes; the narrator carries the setups.'}
-- Clean language. No brands besides team names.
+- SWEARING is allowed and works best rarely: at most three swear words in the whole video, only on the line that earns it, from a character who has finally had enough. Never in the title, the caption or the first line. Never slurs, never aimed at who somebody is. Explainers: at most one, usually none.
+- No brands besides team names.
 - ${KIND[k].first}
 ${k === 'explain' ? '- The last line is the answer in one short sentence, or a dry one-liner.' : `- The best joke is the last line, and it is short. Nothing after it.\n\n${COMEDY}`}
 
-AN EXAMPLE, for rhythm only. Never reuse its premise, characters, jokes or ending:
-${KIND[k].example}
+TWO EXAMPLES, for rhythm only. Never reuse their premise, characters, jokes or endings:
+${examples(k)}
 
 Write exactly this, nothing else:
 TITLE: up to nine words, the way a friend would text it
@@ -126,7 +134,7 @@ const DIRECT = k => `You direct a one-minute animated video. For every numbered 
 
 FORMAT, fields separated by spaces:
 number spot mood cam who [extras]
-spot: ${KIND[k].spots.join(' ')} (stadium: crowd, goal posts, scoreboard. dinner: a dining room at Christmas. outside: a front yard and driveway. hq: the office inside a head or a machine, with a wall screen and alarms. studio: a wall screen)
+spot: ${KIND[k].spots.join(' ')} (stadium: crowd, goal posts, scoreboard. dinner: a dining room at Christmas. outside: a front yard and driveway. hq: the office inside a head or a machine, with a wall screen and alarms. dmv: a government office with windows and a sign on the wall. circle: folding chairs in a church basement. lot: a stadium car park in winter. classroom. space: falling toward a black hole, near=0 to 1 is how close. studio: a wall screen)
 mood: outdoors day/dusk/night; indoors morning/warm/lamp
 cam: ${Object.keys(CAMS).filter(c => !['top', 'drone'].includes(c)).join(' ')}
 who: id@mark:action/face, several joined with + . Use - for nobody.
@@ -140,6 +148,8 @@ extras, only when the words call for them:
   clock="0:10"              for minute-by-minute explainers
   flag="FALSE START|GRANDMA, 5 YARDS"   a big yellow penalty banner, for calls and rulings
   alarm=1                   red lights in hq. snow=1 for snow outside. obj=goose with goose=run or goose=attack or goose=big
+  Sounds that land a joke: boom (after a flat line), cricket (nobody reacts), scratch (something is wrong), whistle, horn, roar (crowd), honk, slide, gasp, ding.
+  who effects: !fly launches somebody off screen, !stretch pulls them long.
   line=grid/wrong/right     in the stadium: a measuring grid, a TV line drawn over the players, a TV line drawn under them (use cam full or high so the ground shows)
   step="STEP TWO"           a title over the picture, for steps and for the opening question
   source="NAME OF SOURCE"   only a source named in the facts
@@ -168,7 +178,7 @@ function parse(text, k) {
 }
 
 // the graphics part of a director's line. Returns the graphics and the line without them, which story-auto's parseShot understands
-const HUDS = ['chip', 'card', 'score', 'count', 'bar', 'clock', 'step', 'source', 'screen', 'bars', 'hold', 'flag', 'alarm', 'snow', 'goose', 'line'];
+const HUDS = ['chip', 'card', 'score', 'count', 'bar', 'clock', 'step', 'source', 'screen', 'bars', 'hold', 'flag', 'alarm', 'snow', 'goose', 'line', 'tface', 'near'];
 function graphics(line) {
   const q = {}, rest = line.replace(new RegExp(`\\b(${HUDS.join('|')})\\s*=\\s*(?:"([^"]*)"|(\\S+))`, 'gi'), (_, k, a, b) => { q[k.toLowerCase()] = String(a ?? b).trim().slice(0, 120); return ''; }), hud = {}, tail = v => { const m = String(v).match(/^(.*?)\s*(-?[\d,.]+)\s*%?$/); return m && isFinite(m[2].replace(/,/g, '')) ? [m[1].trim(), +m[2].replace(/,/g, '')] : null; };
   if (q.chip) hud.chip = q.chip.slice(0, 22); if (q.clock) hud.clock = q.clock.slice(0, 12); if (q.step) hud.step = q.step.slice(0, 60); if (q.source) hud.source = q.source.slice(0, 48);
@@ -177,7 +187,7 @@ function graphics(line) {
   if (q.flag) { const [c, y = ''] = q.flag.split('|').map(x => x.trim()); hud.flag = [c.slice(0, 24), y.slice(0, 22)]; }
   let screen = null; if (q.score) { const m = q.score.match(/^(\D+?)\s+(\d+)\s+(\D+?)\s+(\d+)\s*(.*)$/); if (m) screen = { score: [m[1].trim(), +m[2], m[3].trim(), +m[4], m[5].slice(0, 24)] }; }
   else if (q.bars) { const l = q.bars.split(',').map(x => tail(x.trim())).filter(Boolean).slice(0, 4); if (l.length) screen = { bars: l, small: q.screen?.split('|').pop().slice(0, 40) }; } else if (q.screen) { const [b, s] = q.screen.split('|').map(x => x.trim()); screen = { big: b.slice(0, 18), small: (s || '').slice(0, 40) }; }
-  return { rest, hud, screen, alarm: !!q.alarm, snow: !!q.snow, goose: ['run', 'attack', 'big'].includes(q.goose) ? q.goose : null, line: ['wrong', 'right', 'slide', 'grid'].includes(q.line) ? q.line : null, hold: HOLD.includes(q.hold) ? q.hold : null };
+  return { rest, hud, screen, alarm: !!q.alarm, snow: !!q.snow, tface: FACES.includes(q.tface) ? q.tface : null, near: q.near != null && isFinite(q.near) ? Math.max(0, Math.min(1, +q.near)) : null, goose: ['run', 'attack', 'big'].includes(q.goose) ? q.goose : null, line: ['wrong', 'right', 'slide', 'grid'].includes(q.line) ? q.line : null, hold: HOLD.includes(q.hold) ? q.hold : null };
 }
 
 async function direct(ask, k, st, shorthand = null) {
@@ -197,13 +207,13 @@ async function direct(ask, k, st, shorthand = null) {
     // a tag, card or clock stays for the whole sentence; a counter or a bar stays until the next one
     const h = g.hud, same = prev && pieces[i - 1].li === p.li, out = { ...h }; for (const n of ['chip', 'card', 'clock', 'source', 'step', 'flag']) if (!h[n] && same && last[n] && !(['card', 'step', 'flag'].includes(n) && (h.card || h.count || h.bar || h.step || h.flag))) out[n] = last[n];
     for (const n of ['count', 'bar']) { if (h[n]) out[`${n}From`] = last[n]?.[1] ?? 0; else if (last[n] && climbs.has(last[n][0]) && !out.card && !out.step && !out.flag && !h.count && !h.bar) out[n] = last[n]; } if (!Object.keys(h).length && Object.keys(out).length) out.still = 1; if (board) for (const n of ['card', 'count', 'bar', 'step', 'chip', 'clock']) delete out[n];
-    const keep = { count: h.count || (h.bar ? null : last.count), bar: h.bar || (h.count ? null : last.bar) }; last = { ...out, ...keep }; prev = s; return { s, hud: Object.keys(out).length ? out : null, screen, hold: g.hold, alarm: g.alarm, snow: g.snow, goose: g.goose, line: g.line, board };
+    const keep = { count: h.count || (h.bar ? null : last.count), bar: h.bar || (h.count ? null : last.bar) }; last = { ...out, ...keep }; prev = s; return { s, hud: Object.keys(out).length ? out : null, screen, hold: g.hold, alarm: g.alarm, snow: g.snow, goose: g.goose, line: g.line, tface: g.tface, near: g.near, board };
   });
-  const place = ({ s, hud, screen: scr, hold, alarm, snow, goose, line, board }, i) => { const r = stage(s, i, ids); if (hold && r.who[0]) r.who[0].prop = hold; if (alarm) r.alarm = 1; if (snow) r.snow = 1; if (goose) r.goose = goose; if (line) r.tvline = line; if (['hq', 'studio'].includes(r.place) && scr) for (const c of [0, 3]) r.cam[c][0] = +(r.cam[1][0] + (r.cam[c][0] - r.cam[1][0]) * 0.3).toFixed(2); if (hud) r.hud = hud; if (scr && ['stadium', 'studio', 'hq'].includes(r.place)) r.screen = ['hq', 'studio'].includes(r.place) && hud && ['card', 'count', 'bar', 'step', 'flag'].some(n => hud[n]) ? null : scr; if (board) { r.cam = [[(i % 2 ? 1 : -1) * 5, 9, -4], [0, 27, -71], 44, [(i % 2 ? 1 : -1) * 3, 10, -9], [0, 28, -71], 43]; r.board = 1; delete r.auto; } if (r.mood === 'day') r.wet = 0; return r; };
+  const place = ({ s, hud, screen: scr, hold, alarm, snow, goose, line, tface, near, board }, i) => { const r = stage(s, i, ids); if (hold && r.who[0]) r.who[0].prop = hold; if (alarm) r.alarm = 1; if (snow) r.snow = 1; if (goose) r.goose = goose; if (tface) r.tface = tface; if (near != null) r.near = near; if (line) r.tvline = line; if (['hq', 'studio', 'dmv'].includes(r.place) && scr) for (const c of [0, 3]) r.cam[c][0] = +(r.cam[1][0] + (r.cam[c][0] - r.cam[1][0]) * 0.3).toFixed(2); if (hud) r.hud = hud; if (scr && ['stadium', 'studio', 'hq', 'dmv'].includes(r.place)) r.screen = ['hq', 'studio'].includes(r.place) && hud && ['card', 'count', 'bar', 'step', 'flag'].some(n => hud[n]) ? null : scr; if (board) { r.cam = [[(i % 2 ? 1 : -1) * 5, 9, -4], [0, 27, -71], 44, [(i % 2 ? 1 : -1) * 3, 10, -9], [0, 28, -71], 43]; r.board = 1; delete r.auto; } if (r.mood === 'day') r.wet = 0; return r; };
   const lines = st.lines.map((l, li) => ({ by: l.by, say: l.say, shots: pieces.map((p, i) => ({ p, i })).filter(x => x.p.li === li).map(({ p, i }) => ({ ...(p.w ? { w: p.w } : {}), ...place(shots[i], i) })) }));
   lines.forEach((l, i) => { l.gap = /[.!?]$/.test(l.say) ? 0.07 : 0.03; if (i === lines.length - 2) l.after = 0.4; if (i === lines.length - 1) l.after = 0.8; });
   const used = new Set(shots.flatMap(x => x.s.who.map(o => o.id))), cast = [...stock.filter(c => used.has(c.id)), ...st.cast];
-  return { title: st.title, tone: K.tone, music: K.music, world: { show: k, cta: K.cta, tags: Object.fromEntries(st.cast.map(c => [c.id, c.tag])), law: [], ground: 'tiles', a: '#f2e6cf', b: '#7fb7a6' }, names: [], cta: false, caption: st.caption, hashtags: [...new Set([...K.tags, ...st.hashtags])].slice(0, 5), used: st.used, cast, voices: { narrator: { own: { voice: 'am_michael', speed: 1.16, pitch: 1 } }, ...STOCK_VOICE, ...Object.fromEntries(st.cast.map(c => [c.id, { voice: VOICES[c.voice] }])) }, lines, shots: pieces.length, directed: Object.keys(got).length };
+  return { title: st.title, tone: K.tone, music: K.music, world: { show: k, hero, cta: K.cta, tags: Object.fromEntries(st.cast.map(c => [c.id, c.tag])), law: [], ground: 'tiles', a: '#f2e6cf', b: '#7fb7a6' }, names: [], cta: false, caption: st.caption, hashtags: [...new Set([...K.tags, ...st.hashtags])].slice(0, 5), used: st.used, cast, voices: { narrator: { own: { voice: 'am_michael', speed: 1.16, pitch: 1 } }, ...STOCK_VOICE, ...Object.fromEntries(st.cast.map(c => [c.id, { voice: VOICES[c.voice] }])) }, lines, shots: pieces.length, directed: Object.keys(got).length };
 }
 
 const show = k => ({
@@ -224,4 +234,4 @@ const show = k => ({
     throw new Error(`No script passed the fact check: ${r.problems.join('; ').slice(0, 200)}`);
   },
 });
-module.exports = { nfl: show('nfl'), explain: show('explain'), graphics };
+module.exports = { nfl: show('nfl'), explain: show('explain'), graphics, ready, readyList: () => Object.entries(READY).flatMap(([format, l]) => l.map(key => ({ key, format, title: ready(key)?.title }))).filter(x => x.title) };

@@ -110,17 +110,20 @@ function mountStories(app, { getApiKey, makeClient, getAppData, saveAppData, web
   }
 
   // ── from your phone ──
-  app.get('/api/clips/stories/status', async (req, res) => { const c = clips(getAppData()), w = weekly(c); res.json({ weekly: { state: await weeklyCheck(true), link: w.ytId ? `https://youtu.be/${w.ytId}` : null, error: w.error, tries: w.tries, day: w.day },  pin: !!PIN, renderer: !!(RENDER_URL && RENDER_SECRET), storage: !!(WORKER_URL && WORKER_SECRET), youtube: !!c.youtube?.tok && !c.youtube?.error, data: !getAppData().__unsafeToSave, daily: daily(c), dailyState: dailyCheck(true), noCredit: !!c.noCreditAt, waiting: c.jobs.filter(j => j.type === 'story').flatMap(j => j.clips || []).filter(x => x.status === 'review').length }); });
+  app.get('/api/clips/stories/status', async (req, res) => { const c = clips(getAppData()), w = weekly(c); res.json({ shelf: show.readyList().filter(x => !c.jobs.some(j => j.shelf === x.key && j.status !== 'failed')), weekly: { state: await weeklyCheck(true), link: w.ytId ? `https://youtu.be/${w.ytId}` : null, error: w.error, tries: w.tries, day: w.day },  pin: !!PIN, renderer: !!(RENDER_URL && RENDER_SECRET), storage: !!(WORKER_URL && WORKER_SECRET), youtube: !!c.youtube?.tok && !c.youtube?.error, data: !getAppData().__unsafeToSave, daily: daily(c), dailyState: dailyCheck(true), noCredit: !!c.noCreditAt, waiting: c.jobs.filter(j => j.type === 'story').flatMap(j => j.clips || []).filter(x => x.status === 'review').length }); });
   app.post('/api/clips/stories', needPin, (req, res) => {
     const format = FORMATS[req.body?.format] ? req.body.format : undefined, prompt = str(req.body?.prompt, 500), c0 = clips(getAppData()); if (getAppData().__unsafeToSave) return res.status(503).json({ error: 'Mission Control can\'t reach your saved data right now, so it can\'t start a video. Check the GitHub token on Render.' });
     if (!RENDER_URL || !RENDER_SECRET) return res.status(503).json({ error: 'The video renderer isn\'t connected, so a story can\'t become a video yet. Deploy skits/modal_app.py to Modal, then set RENDER_URL and RENDER_SECRET on Render.' });
     if (!getApiKey()) return res.status(503).json({ error: 'No Anthropic API key is set on Render, so the story can\'t be written.' });
     if (c0.jobs.filter(j => j.type === 'story' && !['done', 'failed'].includes(j.status)).length >= 3) return res.status(409).json({ error: 'Three videos are already being made. Wait for one to finish.' });
+    // a script from the shelf: already written and checked, so it goes straight to the renderer and costs no AI credit
+    const shelf = req.body?.ready ? show.ready(String(req.body.ready)) : null; if (req.body?.ready && !shelf) return res.status(404).json({ error: 'That video isn\'t on the shelf' });
+    if (shelf) { const job = start('', { format: shelf.world.show, tone: shelf.tone, shelf: String(req.body.ready), storyTitle: shelf.title, check: shelf.used || null, script: shelf.lines.map(l => (l.by === 'narrator' ? '' : `${l.by}: `) + l.say).join('\n'), source: { title: shelf.title, channel: 'BrainClips' } }, shelf); return res.json({ ok: true, job }); }
     const job = start(prompt, format ? { format } : {}); res.json({ ok: true, job });
   });
-  function start(prompt, extra = {}) {
+  function start(prompt, extra = {}, story = null) {
     const job = { id: `job-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, type: 'story', status: 'writing', createdAt: now(), updatedAt: now(), prompt, source: { title: prompt || { nfl: 'NFL video', explain: 'Explainer' }[extra.format] || 'Surprise story', channel: 'BrainClips' }, progress: 5, msg: 'Writing the story…', clips: [], costUsd: 0, ...extra };
-    mutate(c => { c.jobs.unshift(job); }); write(job.id, prompt); return job;
+    mutate(c => { c.jobs.unshift(job); }); if (story) { stories.set(job.id, story); render(job.id).catch(e => fail(job.id, e.message)); } else write(job.id, prompt); return job;
   }
 
   // ── one new video a day ──

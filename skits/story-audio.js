@@ -56,6 +56,17 @@ SFX.click = () => room(synth(0.16, t => (R() * 0.9 * Math.exp(-t * 160) + sin(19
 SFX.sparkle = () => synth(0.9, t => [0, 0.07, 0.14, 0.21].reduce((v, o, i) => t < o ? v : v + sin([1568, 1976, 2349, 3136][i], t - o) * Math.exp(-(t - o) * 7), 0) * 0.16);
 SFX.crash = () => room(synth(0.9, t => (R() * 0.9 * Math.exp(-t * 7) + sin(140, t) * 0.6 * Math.exp(-t * 14) + sin(620, t) * 0.3 * Math.exp(-t * 9))), 0.5, 0.9, 5000);
 SFX.tap = () => { const a = new Float32Array(SR * 0.5 | 0); for (const o of [0, 0.14, 0.28]) for (let i = 0; i < SR * 0.08; i++) a[(o * SR | 0) + i] += (sin(820, i / SR) * 0.6 + R() * 0.3) * Math.exp(-i / SR * 90); return a; };
+// comedy sounds
+SFX.boom = () => room(synth(1.7, t => Math.tanh(3.2 * sin(41 + 34 * Math.exp(-t * 11), t)) * Math.exp(-t * 2.3) * 0.95 + lowNoise() * 0.8 * Math.exp(-t * 9)), 0.75, 1.8, 700);
+SFX.whistle = () => room(synth(0.75, (t, p) => (sin(2350 + 160 * Math.sign(sin(34, t)), t) * 0.5 + R() * 0.16) * Math.min(1, t * 60) * Math.min(1, (1 - p) * 9) * 0.42), 0.35, 0.7, 6000);
+SFX.horn = () => synth(0.95, (t, p) => Math.tanh(2.2 * (sin(466, t) + sin(587, t) + sin(698, t))) * 0.3 * Math.min(1, t * 90) * (t < 0.12 || (t > 0.17 && t < 0.29) || t > 0.34 ? 1 : 0.05) * Math.min(1, (1 - p) * 8));
+SFX.roar = () => { let a = 0, b = 0; return synth(2.6, (t, p) => { const n = R(); a += 0.16 * (n - a); b += 0.02 * (a - b); return (a - b) * 1.5 * Math.min(1, t * 5) * (1 - p) ** 0.8 * (0.85 + 0.15 * Math.sin(t * 23)); }); };
+SFX.scratch = () => { let y = 0; return synth(0.42, (t, p) => { const n = R(), f = 0.1 + 0.6 * Math.abs(Math.sin(p * 9)); y += f * (n - y); return (y * 0.9 + sin(900 - 1500 * p, t) * 0.25) * Math.sin(Math.PI * p) ** 0.5 * 0.7; }); };
+SFX.honk = () => room(synth(0.3, (t, p) => { const f = 330 + 60 * Math.sin(p * 3.1), s = ((t * f) % 1) * 2 - 1, q = ((t * f * 1.5) % 1) * 2 - 1; return Math.tanh(1.8 * (s + 0.6 * q)) * 0.5 * Math.min(1, t * 120) * Math.min(1, (1 - p) * 8); }), 0.3, 0.4, 3400);
+SFX.cricket = () => synth(1.5, t => sin(4300, t) * (t % 0.75 < 0.32 ? Math.max(0, sin(28, t)) : 0) * 0.13);
+SFX.slide = () => synth(0.8, (t, p) => sin(1500 - 620 * p * t, t) * 0.26 * Math.min(1, t * 40) * Math.min(1, (1 - p) * 8));
+SFX.ding = () => synth(0.9, t => (sin(1318, t) + 0.5 * sin(2637, t)) * Math.exp(-t * 5) * 0.32);
+SFX.gasp = () => { let a = 0; return synth(0.7, (t, p) => { a += (0.05 + 0.3 * p) * (R() - a); return a * Math.sin(Math.PI * p) ** 1.5 * 1.3; }); };
 SFX.pop = () => synth(0.16, t => sin(380 + 2400 * t, t) * Math.exp(-t * 24) * 0.55);
 const castVoice = (story, by) => story.voices?.[by]?.own || CAST[by] || (v => v ? (v.creature ? { voice: v.voice, speed: 1.02, pitch: 0.82, room: 0.45 } : { voice: v.voice, speed: 1.12 }) : CAST.narrator)(story.voices?.[by]);
 
@@ -83,6 +94,8 @@ async function makeAudio(story, dep, deps) {
   const dur = t, tA = shots.find(s => s.clock)?.t0 ?? dur * 0.4, tB = shots.filter(s => s.mood === 'black').at(-1)?.t1 ?? dur * 0.8, tense = x => x > tA && x < tB ? Math.min(1, (x - tA) / 8) : 0;
   const caught = shots.find(s => (s.fx || []).includes('beams'))?.t0 ?? dur * 0.6, lastSay = words.length ? words[words.map(w => !!w.last).lastIndexOf(true, words.length - 2) + 1].s : dur, kind = bedFor(story), [L, Rr] = kind ? bed(kind, dur, { drops: [[Math.max(0, lastSay - 0.42), lastSay]] }) : music(dur, story.world ? x => x > caught - 6 ? Math.min(1, (x - caught + 6) / 8) * (x < dur * 0.88 ? 1 : 0) : 0 : tense, stops), N = dur * SR | 0, duck = new Float32Array(N).fill(1); for (const w of words) for (let i = Math.max(0, (w.s - 0.05) * SR | 0); i < Math.min(N, (w.e + 0.1) * SR); i++) duck[i] = 0.62;
   for (let i = 1; i < N; i++) duck[i] = duck[i - 1] + (duck[i] - duck[i - 1]) * 0.0008; for (let i = 0; i < N; i++) { L[i] *= duck[i]; Rr[i] *= duck[i]; }
+  // the place itself makes a sound, so a pause is never dead air: a crowd in the stadium, air in a room, wind outside
+  if (story.world?.show) { let y = 0, z = 0; const amb = { stadium: [0.12, 0.012, 0.12], lot: [0.03, 0.004, 0.1], outside: [0.03, 0.004, 0.07], street: [0.03, 0.004, 0.07], space: [0.008, 0.0005, 0.16] }; let si = 0, lv = 0; for (let i = 0; i < N; i++) { const t2 = i / SR; while (si < shots.length - 1 && t2 >= shots[si].t1) si++; const q = amb[shots[si].place] || [0.02, 0.002, 0.05], n = R(); y += q[0] * (n - y); z += q[1] * (y - z); lv += 0.0004 * (q[2] - lv); const v = (y - z) * lv * (1 + 0.25 * Math.sin(t2 * 0.8)); L[i] += v; Rr[i] += v * 0.93; } }
   for (const [at, a, g, pan] of items) { const o = at * SR | 0; for (let i = 0; i < a.length && o + i < N; i++) if (o + i >= 0) { L[o + i] += a[i] * g * Math.min(1, 2 * (1 - pan)); Rr[o + i] += a[i] * g * Math.min(1, 2 * pan); } }
   return { timeline: { fps: FPS, clock: story.clock, duration: dur, shots, words, knocks, cast: story.cast || [], world: story.world || null, names: story.names || [], cta: story.cta !== false, creatures: Object.keys(story.voices || {}).filter(k => story.voices[k].creature) }, L: L.map(Math.tanh), R: Rr.map(Math.tanh) };
 }
