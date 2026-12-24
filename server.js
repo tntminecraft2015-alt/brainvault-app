@@ -194,6 +194,24 @@ async function ghDeleteNow(ghPath) {
   return false;
 }
 
+// Reads a file by its sha through GitHub's blob API, which works up to 100 MB. Returns
+// base64, or null unless every byte arrived (a cut-off file must never pass as the real one).
+async function ghBlob(sha, ghPath) {
+  try {
+    const r = await fetch(`${GH_API.replace(/\/contents\/?$/, '')}/git/blobs/${sha}`, {
+      headers: { Authorization: `token ${GH_TOKEN}`, Accept: 'application/vnd.github.v3+json' },
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    const b = await r.json();
+    if (b.encoding !== 'base64' || Buffer.from(b.content, 'base64').length !== b.size) throw new Error('incomplete file');
+    return b.content;
+  } catch (err) {
+    console.error(`ghBlob failed for ${ghPath}: ${err.message}`);
+    recordSync(ghPath, 'read', false, `blob: ${err.message}`);
+    return null;
+  }
+}
+
 async function loadDir(dir) {
   const items = await ghGet(dir || '');
   if (!Array.isArray(items)) return;
@@ -206,6 +224,8 @@ async function loadDir(dir) {
     // API itself handles files well past this size; the cap only exists for everything else.
     } else if (item.type === 'file' && (item.path === 'app-data.json' || item.size < 300_000)) {
       const f = await ghGet(item.path);
+      // Over 1 MB the contents API answers 200 with EMPTY content; the blob API still has it.
+      if (f && !f.content && f.size > 0 && f.sha) f.content = await ghBlob(f.sha, item.path);
       if (f?.content) {
         fileStore[item.path] = Buffer.from(f.content, 'base64').toString('utf8');
         shaStore[item.path]  = f.sha;
